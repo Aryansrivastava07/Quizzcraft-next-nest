@@ -17,6 +17,14 @@ export class LoginAuthDto {
 
       @IsNotEmpty()
       password!: string;
+
+      @IsString()
+      @IsOptional()
+      orgId?: string;
+
+      @IsString()
+      @IsOptional()
+      orgSlug?: string;
 }
 
 export class RegisterAuthDto {
@@ -52,6 +60,14 @@ export class RegisterAuthDto {
       @IsNumber()
       @IsOptional()
       mobileNo?: number;
+
+      @IsString()
+      @IsOptional()
+      orgId?: string;
+
+      @IsString()
+      @IsOptional()
+      groupCode?: string;
 }
 
 export class LogoutAuthDto {
@@ -109,4 +125,30 @@ export class ResetPasswordAuthDto {
       @IsOptional()
       @IsString()
       RESET_PASS_TOKEN?: string;
+}
+
+export class GoogleAuthDto {
+      @IsOptional()
+      @IsString()
+      credential?: string;
+
+      @IsOptional()
+      @IsString()
+      idToken?: string;
+
+      @IsOptional()
+      @IsString()
+      code?: string;
+
+      @IsOptional()
+      @IsString()
+      orgId?: string;
+
+      @IsOptional()
+      @IsString()
+      orgSlug?: string;
+
+      @IsOptional()
+      @IsString()
+      groupCode?: string;
 }

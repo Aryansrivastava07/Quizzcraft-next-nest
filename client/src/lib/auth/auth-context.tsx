@@ -10,10 +10,17 @@ interface AuthContextType {
   isLoading: boolean;
   error: string | null;
   login: (dto: LoginAuthDto) => Promise<void>;
+  loginWithGoogle: (dto: {
+    credential?: string;
+    idToken?: string;
+    orgId?: string;
+    orgSlug?: string;
+    groupCode?: string;
+  }) => Promise<void>;
   register: (dto: RegisterAuthDto) => Promise<{ message: string }>;
   verifyRegisterOTP: (dto: { email: string; OTP: string }) => Promise<void>;
   logout: () => Promise<void>;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<UserMe | null>;
   clearError: () => void;
 }
 
@@ -35,6 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (response?.data?.user) {
         setUser(response.data.user);
         setError(null);
+        return response.data.user;
       } else {
         setUser(null);
       }
@@ -47,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoading(false);
     }
+    return null;
   }, []);
 
   // Initial check on mount + listen to token refresh / expiry events
@@ -143,6 +152,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const loginWithGoogle = async (dto: {
+    credential?: string;
+    idToken?: string;
+    orgId?: string;
+    orgSlug?: string;
+    groupCode?: string;
+  }) => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const response = await authService.loginWithGoogle(dto);
+      if (response?.data?.user) {
+        setUser(response.data.user);
+      } else {
+        await refreshUser();
+      }
+    } catch (err: any) {
+      const formatted = formatApiError(err);
+      setError(formatted);
+      throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -150,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         error,
         login,
+        loginWithGoogle,
         register,
         verifyRegisterOTP,
         logout,

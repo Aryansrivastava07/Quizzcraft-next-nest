@@ -19,7 +19,7 @@ export class MailService {
     OTP: string,
   ) {
     const config = verificationMail;
-    this.logger.log(`Dispatching verification OTP [${OTP}] to ${email}`);
+    this.logger.log(`Dispatching verification OTP to ${email}`);
     try {
       return await this.resend.emails.send({
         from: config.from,

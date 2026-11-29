@@ -19,7 +19,8 @@ export class ResponseInterceptor<T>
 
     return next.handle().pipe(
       map((res: any) => {
-        if (!res.message) throw new Error('Message is not defined');
+        if (response.headersSent) return res;
+        if (!res?.message) throw new Error('Message is not defined');
         return {
           success: true,
           statusCode: response.statusCode,

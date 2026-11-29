@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import CosmicVoidCanvas from "@/components/canvas/CosmicVoidCanvas";
+import AuthFeatureCatalogue from "@/components/auth/AuthFeatureCatalogue";
+import { localRedirect } from "@/lib/auth/redirect";
 import { useAuth } from "@/lib/auth/auth-context";
 import { authService } from "@/lib/api/auth-service";
 import { formatApiError } from "@/lib/api/client";
@@ -13,14 +15,31 @@ type AuthMode = "signin" | "signup" | "verify-otp";
 function AuthContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectUrl = searchParams.get("redirect") || "/profile";
+  const urlOrg = searchParams.get("orgid") || searchParams.get("org") || "";
+  const urlGroup = searchParams.get("group") || searchParams.get("groupcode") || searchParams.get("code") || "";
+  const redirectUrl = localRedirect(searchParams.get("redirect"), urlOrg ? `/${encodeURIComponent(urlOrg)}` : "/profile");
   const urlMode = searchParams.get("mode");
   const urlEmail = searchParams.get("email");
+  const urlError = searchParams.get("error");
 
-  const { login, register, verifyRegisterOTP } = useAuth();
+  const { user, login, register, verifyRegisterOTP } = useAuth();
+
+  // If redirected with an OAuth error, show it immediately
+  useEffect(() => {
+    if (urlError) {
+      setAuthError(urlError);
+    }
+  }, [urlError]);
+
+  // If user is already authenticated and visits /auth?org=..., redirect immediately to the org workspace
+  useEffect(() => {
+    if (user && urlOrg) {
+      router.push(`/${encodeURIComponent(urlOrg)}`);
+    }
+  }, [user, urlOrg, router]);
 
   const [mode, setMode] = useState<AuthMode>(
-    urlMode === "verify" ? "verify-otp" : "signin"
+    urlMode === "verify" ? "verify-otp" : (urlOrg || urlGroup || urlMode === "signup") ? "signup" : "signin"
   );
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
@@ -39,6 +58,7 @@ function AuthContent() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [isExistingAccountForOrg, setIsExistingAccountForOrg] = useState(false);
 
   const otpInputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -144,7 +164,12 @@ function AuthContent() {
           setIsLoading(false);
           return;
         }
-        await login({ email: email.trim(), password });
+        await login({
+          email: email.trim(),
+          password,
+          orgId: urlOrg.trim() || undefined,
+          orgSlug: urlOrg.trim() || undefined,
+        });
         router.push(redirectUrl);
       } else if (mode === "signup") {
         const cleanUser = username.toLowerCase().trim();
@@ -191,6 +216,8 @@ function AuthContent() {
           password,
           phoneNumber: cleanPhone || undefined,
           institution: institution.trim() || undefined,
+          orgId: urlOrg.trim() || undefined,
+          groupCode: urlGroup.trim() || undefined,
         });
 
         // Switch immediately to 2FA / OTP Verification step!
@@ -219,7 +246,17 @@ function AuthContent() {
         }, 600);
       }
     } catch (err: any) {
-      setAuthError(formatApiError(err));
+      const formatted = formatApiError(err);
+      setAuthError(formatted);
+      if (
+        urlOrg &&
+        (err?.statusCode === 409 ||
+          formatted.toLowerCase().includes("already exist") ||
+          formatted.toLowerCase().includes("already registered") ||
+          formatted.toLowerCase().includes("taken"))
+      ) {
+        setIsExistingAccountForOrg(true);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -296,6 +333,17 @@ function AuthContent() {
     }
   };
 
+  const handleGoogleSignIn = () => {
+    setIsLoading(true);
+    setAuthError(null);
+    const params = new URLSearchParams();
+    if (redirectUrl) params.set("redirect", redirectUrl);
+    if (urlOrg) params.set("org", urlOrg);
+    if (urlGroup) params.set("group", urlGroup);
+
+    window.location.href = `/auth/google${params.toString() ? `?${params.toString()}` : ""}`;
+  };
+
   return (
     <div className="bg-surface text-on-surface font-body-md text-body-md min-h-screen md:h-screen w-full relative flex flex-col md:flex-row overflow-x-hidden md:overflow-hidden selection:bg-primary-container selection:text-on-primary-container">
       {/* Stitch Cosmic Void Canvas with Interactive Cursor Physics */}
@@ -305,42 +353,9 @@ function AuthContent() {
       <div className="pointer-events-none fixed inset-0 z-10 bg-[radial-gradient(ellipse_at_center,transparent_10%,rgba(0,0,0,0.55)_50%,rgba(0,0,0,0.95)_100%)]" />
       <div className="pointer-events-none fixed inset-0 z-10 shadow-[inset_0_0_180px_rgba(0,0,0,0.95)]" />
 
-      {/* LEFT COLUMN: Visual Hero Art (ChatGPT asset) - Covers 100% height on desktop/tablet */}
-      <div className="hidden md:flex md:w-5/12 lg:w-1/2 relative h-full flex-col justify-start p-8 lg:p-12 overflow-hidden border-r border-white/10 bg-surface-container-lowest shrink-0 select-none z-20">
-        {/* Authentic 3D Cosmic artwork */}
-        <img
-          src="/images/auth-hero.png"
-          alt="QuizzCraft Cosmic Engine"
-          className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none transform scale-[1.02]"
-        />
-
-        {/* Deep Multi-Layered Cinematic Vignette System for Left Artwork */}
-        {/* 1. Heavy radial vignette darkening outer periphery */}
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_15%,rgba(0,0,0,0.5)_50%,rgba(5,7,13,0.95)_100%)] pointer-events-none" />
-        {/* 2. Top-down heavy shadow for header clarity */}
-        <div className="absolute inset-x-0 top-0 h-64 bg-gradient-to-b from-[#05070d] via-[#05070d]/80 to-transparent pointer-events-none" />
-        {/* 3. Bottom-up heavy shadow */}
-        <div className="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-[#05070d] via-[#05070d]/90 to-transparent pointer-events-none" />
-        {/* 4. Left outer rim deep vignette */}
-        <div className="absolute inset-y-0 left-0 w-44 bg-gradient-to-r from-[#05070d] via-[#05070d]/80 to-transparent pointer-events-none" />
-        {/* 5. Right column seam deep vignette transition */}
-        <div className="absolute inset-y-0 right-0 w-48 bg-gradient-to-l from-[#05070d] via-[#05070d]/85 to-transparent pointer-events-none" />
-
-        {/* Clean Standard Brand Logo at top-left */}
-        <div className="relative z-10">
-          <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-xl overflow-hidden border border-outline-variant/40 flex items-center justify-center relative shadow-lg shadow-primary-container/10 group-hover:border-primary transition-all duration-300 group-hover:scale-105 bg-surface-container-high shrink-0">
-              <img
-                src="/images/logo-icon.png"
-                alt="QuizzCraft Logo"
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <span className="font-headline-sm text-base text-primary font-extrabold tracking-tight">
-              QuizzCraft<span className="text-tertiary">.app</span>
-            </span>
-          </Link>
-        </div>
+      {/* LEFT COLUMN: Interactive Feature & Usecase Catalogue */}
+      <div className="hidden md:flex md:w-5/12 lg:w-1/2 relative h-full flex-col justify-between p-6 sm:p-8 lg:p-10 overflow-hidden border-r border-white/10 bg-surface-container-lowest/70 backdrop-blur-2xl shrink-0 z-20">
+        <AuthFeatureCatalogue />
       </div>
 
       {/* RIGHT COLUMN: Authentication Studio Surface */}
@@ -403,6 +418,7 @@ function AuthContent() {
                   onClick={() => {
                     setMode("signin");
                     setAuthError(null);
+                    setIsExistingAccountForOrg(false);
                   }}
                   className={`px-4 py-1.5 rounded-full font-headline-sm text-xs font-semibold transition-all cursor-pointer ${
                     mode === "signin"
@@ -417,6 +433,7 @@ function AuthContent() {
                   onClick={() => {
                     setMode("signup");
                     setAuthError(null);
+                    setIsExistingAccountForOrg(false);
                   }}
                   className={`px-4 py-1.5 rounded-full font-headline-sm text-xs font-semibold transition-all cursor-pointer ${
                     mode === "signup"
@@ -436,6 +453,59 @@ function AuthContent() {
                 2-Factor Authentication
               </span>
               <span className="text-xs text-on-surface-variant">Step 2 of 2</span>
+            </div>
+          )}
+
+          {/* Org / Group Invitation Banner */}
+          {mode === "signup" && (urlOrg || urlGroup) && (
+            <div className="mb-4 p-3 rounded-2xl bg-primary/10 border border-primary/30 flex items-start gap-2.5">
+              <span className="material-symbols-outlined text-primary text-lg shrink-0 mt-0.5">
+                domain_verification
+              </span>
+              <div className="text-xs">
+                <p className="font-semibold text-white">
+                  Institutional Invitation
+                </p>
+                <p className="text-on-surface-variant text-[11px] mt-0.5">
+                  {urlOrg && (
+                    <span>
+                      Joining Organization: <strong className="text-primary font-mono">{urlOrg}</strong>.{" "}
+                    </span>
+                  )}
+                  {urlGroup && (
+                    <span>
+                      Enrolling in Cohort Group: <strong className="text-tertiary font-mono">{urlGroup}</strong>.
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Existing Account Prompt for Org Joining */}
+          {isExistingAccountForOrg && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3">
+              <span className="material-symbols-outlined text-amber-400 text-lg shrink-0 mt-0.5">
+                account_circle
+              </span>
+              <div className="text-xs flex-1">
+                <p className="font-semibold text-white">Account Already Exists</p>
+                <p className="text-on-surface-variant text-[11px] mt-0.5 leading-relaxed">
+                  Your email is already registered on QuizzCraft. Sign in with your password to enroll your account into <strong className="text-primary font-mono">{urlOrg}</strong>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signin");
+                    setAuthError(null);
+                    setIsExistingAccountForOrg(false);
+                  }}
+                  className="mt-2.5 px-3 py-1.5 rounded-xl bg-primary-container hover:bg-primary-container/90 text-white font-medium text-[11px] shadow-md shadow-primary-container/25 border border-white/10 active:scale-95 transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <span>Sign In to Join Workspace</span>
+                  <span className="material-symbols-outlined text-xs">arrow_forward</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -462,30 +532,29 @@ function AuthContent() {
               {/* Google Button */}
               <button
                 type="button"
-                onClick={() => {
-                  setAuthError("OAuth sign-in (Google) is missing in the backend. Please authenticate with your email & password.");
-                }}
-                className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/20 transition-all text-on-surface text-xs font-medium active:scale-[0.98] cursor-pointer shadow-sm group"
+                onClick={handleGoogleSignIn}
+                disabled={isLoading}
+                className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] active:scale-[0.99] transition-all text-xs font-semibold text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed group cursor-pointer"
               >
-                <svg className="w-4 h-4 shrink-0 transition-transform group-hover:scale-105" viewBox="0 0 24 24">
+                <svg className="w-4 h-4" viewBox="0 0 24 24">
                   <path
-                    d="M12 5c1.54 0 2.93.56 4.02 1.48l3.01-3.01C17.21 1.76 14.77 1 12 1 7.42 1 3.55 3.63 1.64 7.45l3.69 2.87C6.22 7.37 8.87 5 12 5z"
-                    fill="#EA4335"
-                  />
-                  <path
-                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.28 1.48-1.12 2.73-2.39 3.58l3.68 2.86c2.15-1.99 3.43-4.91 3.43-8.68z"
                     fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                   />
                   <path
-                    d="M5.33 14.68A6.98 6.98 0 0 1 4.98 12c0-.94.13-1.85.35-2.68L1.64 6.45A11.96 11.96 0 0 0 .5 12c0 1.92.46 3.73 1.14 5.35l3.69-2.67z"
-                    fill="#FBBC05"
-                  />
-                  <path
-                    d="M12 23c3.24 0 5.95-1.08 7.93-2.91l-3.68-2.86c-1.07.72-2.45 1.16-4.25 1.16-3.13 0-5.78-2.37-6.67-5.32L1.64 15.68C3.55 19.5 7.42 22.13 12 22.13z"
                     fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                <span className="font-medium text-xs">Continue with Google</span>
+                <span>Continue with Google</span>
               </button>
 
               {/* Divider */}
@@ -756,7 +825,7 @@ function AuthContent() {
                           !password.trim() ||
                           (phoneNumber.trim() !== "" && !isPhoneValid)))
                     }
-                    className="w-full py-2.5 px-6 rounded-xl bg-gradient-to-r from-primary-container to-secondary-container hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white font-headline-sm text-xs font-semibold shadow-lg shadow-primary-container/25 border border-white/15 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-2.5 px-6 rounded-xl bg-primary-container hover:bg-primary-container/90 disabled:opacity-40 disabled:cursor-not-allowed text-white font-headline-sm text-xs font-semibold shadow-lg shadow-primary-container/25 border border-white/15 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {isLoading ? (
                       <>
@@ -818,7 +887,7 @@ function AuthContent() {
                 <button
                   type="submit"
                   disabled={isLoading || otp.join("").length < 6}
-                  className="w-full py-2.5 px-6 rounded-xl bg-gradient-to-r from-primary-container to-secondary-container hover:brightness-110 text-white font-headline-sm text-xs font-semibold shadow-md shadow-primary-container/25 border border-white/15 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="w-full py-2.5 px-6 rounded-xl bg-primary-container hover:bg-primary-container/90 text-white font-headline-sm text-xs font-semibold shadow-md shadow-primary-container/25 border border-white/15 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {isLoading ? (
                     <>
@@ -907,6 +976,20 @@ function AuthContent() {
               <p className="mt-1 text-xs text-red-200/90 leading-relaxed break-words font-body-sm">
                 {authError}
               </p>
+              {isExistingAccountForOrg && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("signin");
+                    setAuthError(null);
+                    setIsExistingAccountForOrg(false);
+                  }}
+                  className="mt-2 px-3 py-1.5 rounded-lg bg-primary-container hover:bg-primary-container/90 text-white text-[11px] font-semibold shadow-sm border border-white/10 active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Sign In with this account</span>
+                  <span className="material-symbols-outlined text-xs">arrow_forward</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

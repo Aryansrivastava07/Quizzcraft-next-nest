@@ -86,10 +86,16 @@ export const profileService = {
   /**
    * Link an additional / organization email address
    */
-  async linkEmail(email: string) {
+  async requestEmailLink(email: string) {
+    return apiClient<{ sent: boolean }>(`${API_ROUTES.profile.base}/request-email-link`, {
+      method: "POST", body: JSON.stringify({ email }),
+    });
+  },
+
+  async linkEmail(email: string, code: string) {
     return apiClient<{ email: string; emails: string[] }>(API_ROUTES.profile.linkEmail, {
       method: "POST",
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, code }),
     });
   },
 

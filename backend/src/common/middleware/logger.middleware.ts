@@ -5,7 +5,7 @@ export class LoggerMiddleware implements NestMiddleware {
   use(req: any, res: any, next: () => void) {
     const start = Date.now();
     const method = req.method;
-    const url = req.originalUrl || req.url;
+    const url = (req.originalUrl || req.url).split('?')[0];
 
     res.on('finish', () => {
       const duration = Date.now() - start;

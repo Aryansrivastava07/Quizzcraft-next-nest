@@ -40,8 +40,26 @@ export class User {
   @Prop({ type: [String], default: [] })
   emails!: string[];
 
-  @Prop()
+  @Prop({ type: [String], default: [] })
+  confirmedEmails!: string[];
+
+  @Prop({ type: String, select: false })
+  emailLinkDigest?: string;
+
+  @Prop({ type: Date, select: false })
+  emailLinkExpiresAt?: Date;
+
+  @Prop({ default: '' })
   password!: string;
+
+  @Prop({ type: String, default: null })
+  googleId?: string | null;
+
+  @Prop({ type: String })
+  pendingOrgInvite?: string;
+
+  @Prop({ type: String })
+  pendingGroupInvite?: string;
 
   @Prop({ default: false })
   verified!: boolean;
@@ -55,8 +73,8 @@ export class User {
   @Prop({ default: '' })
   bio!: string;
 
-  @Prop({ default: null })
-  mobileNo!: Number;
+  @Prop({ type: Number, required: false, default: undefined })
+  mobileNo?: number;
 
   @Prop({ default: '' })
   phoneNumber!: string;
@@ -85,6 +103,22 @@ export class User {
   @Prop({ default: '' })
   refreshToken!: string;
 
+  @Prop({ type: String, default: null, index: true })
+  orgId?: string | null;
+
+  @Prop({ type: String, default: null, index: true })
+  orgSlug?: string | null;
+
+  @Prop({
+    type: String,
+    enum: ['PUBLIC_USER', 'SUPER_ADMIN', 'ORG_ADMIN', 'ORG_PARTNER', 'ORG_STD'],
+    default: 'PUBLIC_USER',
+  })
+  role!: 'PUBLIC_USER' | 'SUPER_ADMIN' | 'ORG_ADMIN' | 'ORG_PARTNER' | 'ORG_STD';
+
+  @Prop({ type: [String], default: [] })
+  groupIds!: string[];
+
   @Prop({
     type: {
       starfieldMotion: { type: Boolean, default: true },
@@ -108,3 +142,14 @@ export class User {
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.index({ googleId: 1 }, {
+  name: 'unique_google_subject', unique: true, partialFilterExpression: { googleId: { $type: 'string' } },
+});
+
+UserSchema.index({ confirmedEmails: 1 }, {
+  unique: true, partialFilterExpression: { 'confirmedEmails.0': { $exists: true } },
+});
+
+export function accountEmails(user: Pick<User, 'email' | 'confirmedEmails'>): string[] {
+  return [...new Set([user.email, ...(user.confirmedEmails || [])])];
+}

@@ -5,8 +5,8 @@ export default function Footer() {
     { label: "Create Quiz", href: "/create" },
     { label: "Review & Editor", href: "/editor" },
     { label: "Deploy Hub", href: "/deploy" },
-    { label: "Join Arena", href: "/join" },
-    { label: "Active Quiz", href: "/quiz" },
+    { label: "Live Arena", href: "/join" },
+    { label: "Explore Arenas", href: "/quizzes" },
     { label: "Leaderboard", href: "/results" },
     { label: "Sign In", href: "/auth" },
   ];
@@ -28,7 +28,7 @@ export default function Footer() {
             </span>
           </Link>
           <span className="font-body-sm text-on-surface-variant text-xs text-center sm:text-left">
-            © 2026 QuizzCraft.app. Interactive 3D Learning Platform.
+            &copy; 2026 QuizzCraft.app. Next-Gen Quiz Platform.
           </span>
         </div>
 

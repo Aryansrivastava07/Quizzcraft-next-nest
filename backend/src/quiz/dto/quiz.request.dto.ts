@@ -1,4 +1,5 @@
-import { IsNotEmpty, IsOptional, isString, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsNumber, Min, ValidateNested, IsNotEmpty, IsOptional, isString, IsString } from 'class-validator';
 
 export class generateQuizDto {
   @IsOptional()
@@ -21,6 +22,13 @@ export class generateQuizDto {
   sourceUrl?: string;
 
   @IsOptional()
+  @IsString()
+  orgId?: string;
+
+  @IsOptional()
+  isPractice?: boolean | string;
+
+  @IsOptional()
   images!: Express.Multer.File[];
 
   @IsOptional()
@@ -36,14 +44,69 @@ export class attemptQuizDto {
   quizId!: string;
 }
 
-export class answerQuizDto {
+export class AttemptAnswer {
   @IsString()
   @IsNotEmpty()
   questionId!: string;
 
   @IsString()
-  @IsNotEmpty()
   option!: string;
+
+  @IsNumber()
+  @Min(0)
+  timeSpentSeconds!: number;
+}
+
+export class answerQuizDto {
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AttemptAnswer)
+  answers?: AttemptAnswer[];
+
+  @IsString()
+  @IsNotEmpty()
+  questionId!: string;
+
+  @IsString()
+  @IsOptional()
+  option?: string;
+
+  @IsOptional()
+  timeSpentSeconds?: number;
+
+  @IsOptional()
+  totalTimeSpentSeconds?: number;
+
+  @IsOptional()
+  tabSwitchesCount?: number;
+
+  @IsOptional()
+  copyAttemptsCount?: number;
+
+  @IsOptional()
+  fullscreenExitsCount?: number;
+
+  @IsOptional()
+  antiCheatLogs?: Array<{
+    eventType: string;
+    timestamp: string;
+    details?: string;
+  }>;
+}
+
+export class logAntiCheatDto {
+  @IsString()
+  @IsNotEmpty()
+  eventType!: string;
+
+  @IsOptional()
+  @IsString()
+  details?: string;
+
+  @IsOptional()
+  @IsString()
+  timestamp?: string;
 }
 
 export class editQuestionDto {
@@ -100,4 +163,25 @@ export class deployQuizDto {
 
   @IsOptional()
   isPractice?: boolean;
-}
+
+  @IsOptional()
+  @IsString()
+  groupId?: string;
+
+  @IsOptional()
+  dueDate?: string | Date;
+}
+
+export class copyQuizDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  targetWorkspace!: 'PUBLIC' | 'ORGANIZATION' | 'PRIVATE';
+
+  @IsOptional()
+  @IsString()
+  orgId?: string;
+}

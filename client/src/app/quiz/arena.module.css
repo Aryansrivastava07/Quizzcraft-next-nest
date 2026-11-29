@@ -1,0 +1,41 @@
+.arena {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.questionPane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.footer {
+  flex: none;
+  padding-bottom: max(.375rem, env(safe-area-inset-bottom));
+}
+
+/* On short screens let the header scroll away to leave room for answers. */
+@media (max-height: 30rem) {
+  .workspace {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .questionPane {
+    overflow: visible;
+  }
+}

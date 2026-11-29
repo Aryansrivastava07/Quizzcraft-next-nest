@@ -11,12 +11,13 @@ import {
 import { randomUUID } from 'crypto';
 import { Model } from 'mongoose';
 import { Quiz } from '../schemas/quiz.schema';
-import { User } from '../schemas/user.schema';
+import { accountEmails, User } from '../schemas/user.schema';
 import {
   answerQuizDto,
   attemptQuizDto,
   deployQuizDto,
   generateQuizDto,
+  copyQuizDto,
 } from './dto/quiz.request.dto';
 import { ServiceResponse } from '../common/interfaces/service-response.interface';
 import { generateQuizResponseData } from './dto/quiz.response.dto';
@@ -26,6 +27,7 @@ import { IAiGeneratedQuizResponse } from '../common/interfaces/quiz.interface'; 
 import { IQuiz } from '../common/interfaces/quiz-types.interface'; // New core interface
 import { Attempts } from '../schemas/attempts.schema';
 import { resolveQuizRelatedImage } from './utils/quiz-image.util';
+import { checkIsCorrect, deriveTopic } from '../common/utils/quiz.util';
 
 @Injectable()
 export class QuizService implements OnModuleInit {
@@ -85,14 +87,24 @@ export class QuizService implements OnModuleInit {
       if (!dto.prompt || !dto.prompt.trim()) {
         if (fileNames.length > 0) {
           dto.prompt = `Generate a high-yield, comprehensive educational quiz covering the key concepts, formulas, and facts presented in the attached materials: ${fileNames.join(', ')}.`;
+        } else if (dto.sourceUrl?.trim()) {
+          dto.prompt = `Generate a high-yield, comprehensive educational quiz covering the key concepts from the source URL: ${dto.sourceUrl.trim()}`;
         } else {
-          dto.prompt = 'General Knowledge and Applied Science';
+          throw new BadRequestException(
+            'Please provide a topic prompt, attach media files (PDF, Image, or Video), or specify a web URL.',
+          );
         }
       }
 
       const generatedQuiz: IAiGeneratedQuizResponse =
         await this.ai.generateQuiz(dto);
       try {
+        // Resolve a topic-related image (Wikipedia / verified CDN preset; zero AI URL hallucinations)
+        const coverImage = await resolveQuizRelatedImage(
+          generatedQuiz.quiz.title,
+          dto.prompt,
+        );
+
         const questions = generatedQuiz.quiz.questions.map((question, idx) => {
           const rawLevel = String((question as any).level || (idx % 3 === 0 ? 'EASY' : idx % 3 === 1 ? 'MEDIUM' : 'HARD')).toUpperCase();
           const level = rawLevel === 'EASY' ? 'EASY' : rawLevel === 'HARD' ? 'HARD' : 'MEDIUM';
@@ -100,34 +112,52 @@ export class QuizService implements OnModuleInit {
           return {
             ...question,
             questionId: randomUUID(),
+            answer: String(question.answer),
             level,
             xp,
             explanation: question.explanation || '',
+            reference: question.reference || {
+              type: 'VERIFIED_CDN',
+              caption: `Exhibit ${(idx + 1).toString().padStart(2, '0')}`,
+              mediaUrl: coverImage,
+            },
           };
         });
 
         const pin = await this.generateUniquePin();
 
-        // Resolve a topic-related image (Wikipedia / verified CDN preset; zero AI URL hallucinations)
-        const coverImage = await resolveQuizRelatedImage(
-          generatedQuiz.quiz.title,
-          dto.prompt,
-        );
+        const isPracticeBool = dto.isPractice === true || dto.isPractice === 'true';
+        let orgId = dto.orgId ? String(dto.orgId).trim() : null;
+        let isPractice = isPracticeBool;
+
+        if (owner?.ownerId) {
+          const user = await this.UserModel.findById(owner.ownerId).lean();
+          if (user) {
+            const isStudent = user.role === 'ORG_STD' || (user.role as string) === 'ORG_USER';
+            if (isStudent && orgId) {
+              isPractice = true;
+            }
+          }
+        }
 
         const newQuiz: IQuiz = {
           quizId: randomUUID(),
           pin,
           title: generatedQuiz.quiz.title,
+          topic: deriveTopic(generatedQuiz.quiz.title, questions),
           coverImage,
           ownerId: owner?.ownerId,
           ownerEmail: owner?.ownerEmail,
           isDeployed: false,
           status: 'DRAFT',
+          accessMode: orgId ? 'ORGANIZATION' : 'PUBLIC',
           immediateResult: true,
           questime: 60,
           dynamicShuffle: true,
           temporalLimit: true,
           questions,
+          orgId: orgId || null,
+          isPractice,
         };
         const createdQuiz = await this.QuizModel.create(newQuiz);
         return {
@@ -158,6 +188,24 @@ export class QuizService implements OnModuleInit {
       throw new NotFoundException(`No active quiz found matching PIN: ${pin}`);
     }
 
+    // 0. Check if Quiz has been Deployed Live
+    const isDraft = quiz.status === 'DRAFT' || (!quiz.isDeployed && quiz.status !== 'ANYTIME' && quiz.status !== 'LIVE' && quiz.status !== 'SCHEDULED');
+    if (isDraft) {
+      return {
+        message: 'Quiz has not been deployed yet',
+        data: {
+          isUndeployed: true,
+          isDraft: true,
+          isLive: false,
+          quizId: quiz.quizId,
+          title: quiz.title,
+          pin: quiz.pin,
+          status: quiz.status || 'DRAFT',
+          message: 'This quiz is currently a draft and has not been deployed yet. Please wait for the host to launch it live before entering.',
+        },
+      };
+    }
+
     const now = new Date();
 
     // 1. Check Organization Access Control
@@ -178,13 +226,11 @@ export class QuizService implements OnModuleInit {
 
       // Check if user has an email matching required organization domain
       const user = await this.UserModel.findOne({
-        $or: [{ email: normalizedUserEmail }, { emails: normalizedUserEmail }],
+        $or: [{ email: normalizedUserEmail }, { confirmedEmails: normalizedUserEmail }],
       }).lean();
 
       const allUserEmails = user
-        ? Array.isArray(user.emails) && user.emails.length > 0
-          ? user.emails
-          : [user.email]
+        ? accountEmails(user)
         : [normalizedUserEmail];
 
       const hasMatchingDomain = allUserEmails.some(
@@ -204,7 +250,33 @@ export class QuizService implements OnModuleInit {
       }
     }
 
-    if (!quiz.coverImage) {
+    // 1b. Check Organization Membership Control
+    if (quiz.orgId) {
+      const normalizedUserEmail = (userEmail || '').toLowerCase().trim();
+      if (!normalizedUserEmail) {
+        return {
+          message: 'Organization membership required',
+          data: {
+            isRestricted: true,
+            message: 'This quiz is exclusive to organization members. Please log in to join.',
+          },
+        };
+      }
+      const user = await this.UserModel.findOne({
+        $or: [{ email: normalizedUserEmail }, { confirmedEmails: normalizedUserEmail }],
+      }).lean();
+      if (!user || (user.orgId !== quiz.orgId && user.role !== 'SUPER_ADMIN')) {
+        return {
+          message: 'Organization membership unauthorized',
+          data: {
+            isRestricted: true,
+            message: 'Access denied. You must be an enrolled member of this organization to access this quiz.',
+          },
+        };
+      }
+    }
+
+    if (!quiz.coverImage || quiz.coverImage.includes('photo-1518770660439-4636190af475')) {
       const resolved = await resolveQuizRelatedImage(quiz.title);
       quiz.coverImage = resolved;
       await quiz.save().catch(() => {});
@@ -269,15 +341,20 @@ export class QuizService implements OnModuleInit {
   }
 
   async getQuiz(quizId: string): Promise<ServiceResponse<{ quiz: Quiz & IQuiz; stats?: { peopleAttempted: number; averageScore: number } }>> {
-    let quiz = await this.QuizModel.findOne({ quizId });
-    if (!quiz && quizId.length === 6 && /^\d+$/.test(quizId)) {
-      quiz = await this.QuizModel.findOne({ pin: quizId });
+    const cleanId = quizId ? quizId.trim() : '';
+    const cleanPin = cleanId.replace(/\D/g, '');
+    let quiz = await this.QuizModel.findOne({ quizId: cleanId });
+    if (!quiz && cleanPin && cleanPin.length === 6) {
+      quiz = await this.QuizModel.findOne({ pin: cleanPin });
+    }
+    if (!quiz && cleanId.length === 24 && /^[0-9a-fA-F]{24}$/.test(cleanId)) {
+      quiz = await this.QuizModel.findById(cleanId);
     }
     if (!quiz) {
       throw new NotFoundException('No Quiz found for this Id');
     }
 
-    if (!quiz.coverImage) {
+    if (!quiz.coverImage || quiz.coverImage.includes('photo-1518770660439-4636190af475')) {
       const resolved = await resolveQuizRelatedImage(quiz.title);
       quiz.coverImage = resolved;
       await quiz.save().catch(() => {});
@@ -314,6 +391,18 @@ export class QuizService implements OnModuleInit {
     updateData: {
       title?: string;
       coverImage?: string;
+      accessMode?: 'PUBLIC' | 'PRIVATE' | 'ORGANIZATION';
+      organizationDomain?: string;
+      orgId?: string | null;
+      isPractice?: boolean;
+      groupId?: string | null;
+      antiCheat?: boolean;
+      fullScreenLock?: boolean;
+      shuffleChoices?: boolean;
+      allowRetries?: boolean;
+      deploymentType?: 'LIVE' | 'SCHEDULED' | 'ANYTIME';
+      isDeployed?: boolean;
+      status?: 'DRAFT' | 'SCHEDULED' | 'LIVE' | 'ANYTIME' | 'ENDED';
       questions?: any[];
       immediateResult?: boolean;
       questime?: number;
@@ -321,7 +410,15 @@ export class QuizService implements OnModuleInit {
       temporalLimit?: boolean;
     },
   ): Promise<ServiceResponse<{ updated: boolean }>> {
-    const quiz = await this.QuizModel.findOne({ quizId });
+    const cleanId = quizId ? quizId.trim() : '';
+    const cleanPin = cleanId.replace(/\D/g, '');
+    let quiz = await this.QuizModel.findOne({ quizId: cleanId });
+    if (!quiz && cleanPin && cleanPin.length === 6) {
+      quiz = await this.QuizModel.findOne({ pin: cleanPin });
+    }
+    if (!quiz && cleanId.length === 24 && /^[0-9a-fA-F]{24}$/.test(cleanId)) {
+      quiz = await this.QuizModel.findById(cleanId);
+    }
     if (!quiz) {
       throw new NotFoundException('No Quiz found for this Id');
     }
@@ -332,6 +429,52 @@ export class QuizService implements OnModuleInit {
     }
     if (updateData.coverImage !== undefined) {
       setPayload.coverImage = updateData.coverImage;
+    }
+    if (updateData.accessMode !== undefined) {
+      setPayload.accessMode = updateData.accessMode;
+      if (updateData.accessMode === 'PUBLIC') {
+        setPayload.isPractice = false;
+      }
+    }
+    if (updateData.organizationDomain !== undefined) {
+      setPayload.organizationDomain = updateData.organizationDomain;
+    }
+    if (updateData.orgId !== undefined) {
+      setPayload.orgId = updateData.orgId;
+    }
+    if (updateData.isPractice !== undefined) {
+      setPayload.isPractice = Boolean(updateData.isPractice);
+    }
+    if (updateData.groupId !== undefined) {
+      setPayload.groupId = updateData.groupId;
+    }
+    if (updateData.antiCheat !== undefined) {
+      setPayload.antiCheat = Boolean(updateData.antiCheat);
+    }
+    if (updateData.fullScreenLock !== undefined) {
+      setPayload.fullScreenLock = Boolean(updateData.fullScreenLock);
+    }
+    if (updateData.shuffleChoices !== undefined) {
+      setPayload.shuffleChoices = Boolean(updateData.shuffleChoices);
+    }
+    if (updateData.allowRetries !== undefined) {
+      setPayload.allowRetries = Boolean(updateData.allowRetries);
+    }
+    if (updateData.deploymentType !== undefined) {
+      setPayload.deploymentType = updateData.deploymentType;
+    }
+    if (updateData.status !== undefined) {
+      setPayload.status = updateData.status;
+      if (updateData.status === 'DRAFT') {
+        setPayload.isDeployed = false;
+      } else if (['LIVE', 'ANYTIME', 'SCHEDULED'].includes(updateData.status)) {
+        setPayload.isDeployed = true;
+      }
+    } else if (updateData.isDeployed !== undefined) {
+      setPayload.isDeployed = Boolean(updateData.isDeployed);
+      if (!updateData.isDeployed) {
+        setPayload.status = 'DRAFT';
+      }
     }
     if (updateData.immediateResult !== undefined) {
       setPayload.immediateResult = updateData.immediateResult;
@@ -366,7 +509,7 @@ export class QuizService implements OnModuleInit {
     }
 
     const result = await this.QuizModel.updateOne(
-      { quizId },
+      { _id: quiz._id },
       { $set: setPayload },
     );
     if (result.matchedCount === 0) {
@@ -488,11 +631,36 @@ export class QuizService implements OnModuleInit {
     };
   }
 
-  async createAttempt(dto: attemptQuizDto, userId: string) {
+  async createAttempt(dto: attemptQuizDto, userId: string, userEmail?: string) {
     const quiz = await this.QuizModel.findOne({ quizId: dto.quizId });
     if (!quiz) throw new NotFoundException('No Quiz found for this Id');
+
+    const isOwner = quiz.ownerId ? String(quiz.ownerId) === userId : Boolean(userEmail && quiz.ownerEmail === userEmail);
+    const now = new Date();
+
+    // Check if undeployed or draft
+    const isDraft = quiz.status === 'DRAFT' || (!quiz.isDeployed && quiz.status !== 'ANYTIME' && quiz.status !== 'LIVE');
+    if (isDraft) {
+      if (!isOwner) {
+        throw new BadRequestException('This quiz is currently in draft mode and has not been deployed yet. Please wait for the host to launch it before entering.');
+      }
+    }
+
+    // Check if scheduled and not started yet
+    if (quiz.status === 'SCHEDULED' && quiz.scheduledFor && now < new Date(quiz.scheduledFor)) {
+      if (!isOwner) {
+        throw new BadRequestException('This quiz is scheduled and is not yet live. Please wait for the scheduled start time.');
+      }
+    }
+
+    // Check if ended
+    if (quiz.status === 'ENDED' || (quiz.liveUntil && now > new Date(quiz.liveUntil))) {
+      throw new BadRequestException('This quiz arena session has concluded and is no longer accepting new attempts.');
+    }
+
     const lastSession = await this.AttemptsModel.findOne({
       userId,
+      quizId: dto.quizId,
       isActive: true,
     });
 
@@ -500,13 +668,15 @@ export class QuizService implements OnModuleInit {
 
     if (lastSession) {
       const lastUpdatedAt = new Date(lastSession.lastUpdateAt).getTime();
-      const now = Date.now();
-      const isExpired = now - lastUpdatedAt >= timeBufferAllowed;
+      const isExpired = now.getTime() - lastUpdatedAt >= timeBufferAllowed;
 
       if (!isExpired) {
         return {
           message: 'An active session already exists',
-          data: { session: lastSession },
+          data: {
+            session: lastSession,
+            createSession: lastSession,
+          },
         };
       }
 
@@ -517,18 +687,24 @@ export class QuizService implements OnModuleInit {
     }
 
     const sessionId = randomUUID();
+    const nowIso = new Date().toISOString();
     const createSession = await this.AttemptsModel.create({
       sessionId,
       quizId: dto.quizId,
       userId,
       isActive: true,
-      lastUpdateAt: new Date().toISOString(),
+      lastUpdateAt: nowIso,
+      startedAt: nowIso,
+      totalTimeSpentSeconds: 0,
+      score: 0,
+      accuracy: 0,
       Responses: [],
     });
 
     return {
-      message: 'dwdw',
+      message: 'Attempt session created',
       data: {
+        session: createSession,
         createSession,
       },
     };
@@ -550,19 +726,23 @@ export class QuizService implements OnModuleInit {
     );
 
     const updatedResponses = [...session.Responses];
+    const userChoice: string[] = dto.option ? [dto.option] : [];
     const newResponse = {
       questionId: dto.questionId,
-      chosenOption: [dto.option],
+      chosenOption: userChoice,
+      timeSpentSeconds: typeof dto.timeSpentSeconds === 'number' ? dto.timeSpentSeconds : 0,
     };
 
     if (existingIndex >= 0) {
-      updatedResponses[existingIndex] = newResponse;
-    } else {
+      if (dto.option) {
+        updatedResponses[existingIndex] = newResponse;
+      }
+    } else if (dto.option) {
       updatedResponses.push(newResponse);
     }
 
-    const result = await this.AttemptsModel.updateOne(
-      { sessionId },
+    await this.AttemptsModel.updateOne(
+      { sessionId, userId, isActive: true },
       {
         Responses: updatedResponses,
         lastUpdateAt: new Date().toISOString(),
@@ -579,7 +759,7 @@ export class QuizService implements OnModuleInit {
     const session = await this.AttemptsModel.findOne({ sessionId });
     const user = await this.UserModel.findById(userId);
     if (!user) throw new UnauthorizedException();
-    if (!session || !session.isActive) {
+    if (!session) {
       throw new NotFoundException('Session not found');
     }
 
@@ -587,58 +767,374 @@ export class QuizService implements OnModuleInit {
       throw new UnauthorizedException('User not Authorized');
     }
 
-    const existingIndex = session.Responses.findIndex(
-      (response) => response.questionId === dto.questionId,
-    );
+    const answers = new Map((dto.answers || []).map(answer => [answer.questionId, {
+      questionId: answer.questionId, chosenOption: [answer.option], timeSpentSeconds: answer.timeSpentSeconds,
+    }]));
+    const updatedResponses = dto.answers ? [...answers.values()] : [...session.Responses];
+    if (dto.questionId) {
+      const existingIndex = updatedResponses.findIndex(
+        (response) => response.questionId === dto.questionId,
+      );
+      const userChoice: string[] = dto.option ? [dto.option] : [];
+      const newResponse = {
+        questionId: dto.questionId,
+        chosenOption: userChoice,
+        timeSpentSeconds: typeof dto.timeSpentSeconds === 'number' ? dto.timeSpentSeconds : 0,
+      };
 
-    const updatedResponses = [...session.Responses];
-    const newResponse = {
-      questionId: dto.questionId,
-      chosenOption: [dto.option],
+      if (existingIndex >= 0) {
+        if (dto.option) {
+          updatedResponses[existingIndex] = newResponse;
+        }
+      } else if (dto.option) {
+        updatedResponses.push(newResponse);
+      }
+    }
+
+    // Evaluate score and accuracy directly upon submission
+    const quiz = await this.QuizModel.findOne({ quizId: session.quizId });
+    let score = 0;
+    if (quiz?.questions) {
+      updatedResponses.forEach((response) => {
+        const questionId = response.questionId;
+        const q = quiz.questions.find((question) => question.questionId === questionId);
+        if (q && response.chosenOption?.[0]) {
+          if (checkIsCorrect(response.chosenOption[0], q.answer, q.options)) {
+            score++;
+          }
+        }
+      });
+    }
+
+    const totalQuestions = quiz?.questions?.length || 0;
+    const accuracy = totalQuestions > 0 ? Math.round((score / totalQuestions) * 100) : 0;
+
+    let totalTimeSpentSeconds =
+      typeof dto.totalTimeSpentSeconds === 'number' && dto.totalTimeSpentSeconds > 0
+        ? dto.totalTimeSpentSeconds
+        : 0;
+
+    if (!totalTimeSpentSeconds) {
+      if (session.startedAt) {
+        totalTimeSpentSeconds = Math.max(
+          1,
+          Math.round((Date.now() - new Date(session.startedAt).getTime()) / 1000),
+        );
+      } else if (session.lastUpdateAt) {
+        totalTimeSpentSeconds = Math.max(
+          1,
+          Math.round((Date.now() - new Date(session.lastUpdateAt).getTime()) / 1000),
+        );
+      }
+    }
+
+    const updatePayload: any = {
+      Responses: updatedResponses,
+      lastUpdateAt: new Date().toISOString(),
+      isActive: false,
+      score,
+      accuracy,
+      totalTimeSpentSeconds,
     };
 
-    if (existingIndex >= 0) {
-      updatedResponses[existingIndex] = newResponse;
-    } else {
-      updatedResponses.push(newResponse);
+    if (typeof dto.tabSwitchesCount === 'number') {
+      updatePayload.tabSwitchesCount = dto.tabSwitchesCount;
     }
+    if (typeof dto.copyAttemptsCount === 'number') {
+      updatePayload.copyAttemptsCount = dto.copyAttemptsCount;
+    }
+    if (typeof dto.fullscreenExitsCount === 'number') {
+      updatePayload.fullscreenExitsCount = dto.fullscreenExitsCount;
+    }
+    if (Array.isArray(dto.antiCheatLogs) && dto.antiCheatLogs.length > 0) {
+      updatePayload.antiCheatLogs = dto.antiCheatLogs;
+    }
+
+    const saved = await this.AttemptsModel.findOneAndUpdate(
+      { sessionId, userId, isActive: true }, { $set: { ...updatePayload, submittedAt: new Date() } }, { new: true },
+    ) || await this.AttemptsModel.findOne({ sessionId, userId, submittedAt: { $ne: null } });
+    if (!saved) throw new BadRequestException('This attempt has expired. Start a new attempt.');
+
+    const userAttempts = await this.AttemptsModel.find({
+      userId,
+      isActive: false,
+    });
+    const quizAttempted = userAttempts.length;
+    const totalScoreSum = userAttempts.reduce(
+      (acc, curr) => acc + (typeof curr.score === 'number' ? curr.score : 0),
+      0,
+    );
+    const newAverageScore = quizAttempted > 0 ? Math.round(totalScoreSum / quizAttempted) : score;
+    await this.UserModel.updateOne({ _id: userId }, { quizAttempted, averageScore: newAverageScore });
+
+    return {
+      message: 'Quiz Submitted',
+      data: {
+        score: saved.score,
+        accuracy: saved.accuracy,
+        totalTimeSpentSeconds: saved.totalTimeSpentSeconds,
+      },
+    };
+  }
+
+  async logAntiCheatEvent(
+    sessionId: string,
+    dto: { eventType: string; details?: string; timestamp?: string },
+    userId: string,
+  ): Promise<ServiceResponse<any>> {
+    const session = await this.AttemptsModel.findOne({ sessionId });
+    if (!session) throw new NotFoundException('Session not found');
+    if (session.userId !== userId) throw new UnauthorizedException();
+
+    const timestamp = dto.timestamp || new Date().toISOString();
+    const eventType = dto.eventType || 'TAB_SWITCH';
+    const details = dto.details || '';
+
+    const newLog = { eventType, timestamp, details };
+    const incField: any = {};
+    if (eventType === 'TAB_SWITCH') incField.tabSwitchesCount = 1;
+    else if (eventType === 'COPY_ATTEMPT') incField.copyAttemptsCount = 1;
+    else if (eventType === 'FULLSCREEN_EXIT') incField.fullscreenExitsCount = 1;
 
     await this.AttemptsModel.updateOne(
       { sessionId },
       {
-        Responses: updatedResponses,
-        lastUpdateAt: new Date().toISOString(),
-        isActive: false,
+        $push: { antiCheatLogs: newLog },
+        $inc: incField,
+        $set: { lastUpdateAt: new Date().toISOString() },
       },
     );
 
-    const userAttempt = await this.AttemptsModel.find({
-      userId,
-    });
-    if (userAttempt.length === 1 && userAttempt[0].sessionId === sessionId) {
-      const quizAttempted = (user.quizAttempted || 0) + 1;
-      await this.UserModel.updateOne({ _id: userId }, { quizAttempted });
-    }
-
     return {
-      message: 'Quiz Submitted',
+      message: 'Anti-cheat event logged',
       data: true,
     };
+  }
+
+  async getAttemptResult(sessionId: string, userId: string) {
+    const session = await this.AttemptsModel.findOne({ sessionId });
+    if (!session) {
+      throw new NotFoundException('Quiz attempt session not found');
+    }
+
+    const quiz = await this.QuizModel.findOne({ quizId: session.quizId });
+    if (!quiz) {
+      throw new NotFoundException('Quiz not found');
+    }
+
+    const isSessionOwner = String(session.userId) === String(userId);
+    const isQuizOwner = quiz.ownerId && String(quiz.ownerId) === String(userId);
+
+    if (!isSessionOwner && !isQuizOwner) {
+      throw new UnauthorizedException('Not authorized to view this attempt result');
+    }
+
+    // Auto-finalize attempt if viewed
+    if (session.isActive) {
+      await this.AttemptsModel.updateOne({ sessionId }, { isActive: false });
+      session.isActive = false;
+    }
+
+    const cadetUser = await this.UserModel.findById(session.userId)
+      .select('username fullName profilePicture email xp')
+      .lean();
+
+    const totalQuestions = quiz.questions?.length || 0;
+
+    // Calculate score and accuracy if not saved or 0
+    let score = typeof session.score === 'number' ? session.score : 0;
+    if (session.score === null || session.score === undefined || session.score === 0) {
+      score = 0;
+      session.Responses.forEach((response) => {
+        const q = quiz.questions?.find((question) => question.questionId === response.questionId);
+        if (q && response.chosenOption?.[0]) {
+          if (checkIsCorrect(response.chosenOption[0], q.answer, q.options)) {
+            score++;
+          }
+        }
+      });
+      await this.AttemptsModel.updateOne({ sessionId }, { score, isActive: false });
+    }
+
+    const accuracy = totalQuestions > 0 ? Math.round((score / totalQuestions) * 100) : 0;
+    const correctCount = score;
+    const incorrectCount = Math.max(0, totalQuestions - score);
+
+    let totalTimeSpentSeconds = session.totalTimeSpentSeconds || 0;
+    if (!totalTimeSpentSeconds) {
+      if (session.startedAt && session.lastUpdateAt) {
+        totalTimeSpentSeconds = Math.max(
+          1,
+          Math.round(
+            (new Date(session.lastUpdateAt).getTime() - new Date(session.startedAt).getTime()) / 1000,
+          ),
+        );
+      } else {
+        totalTimeSpentSeconds = Math.max(1, totalQuestions * 30);
+      }
+    }
+
+    const averageTimePerQuestion =
+      totalQuestions > 0 ? Number((totalTimeSpentSeconds / totalQuestions).toFixed(1)) : 0;
+
+    // Query all completed attempts for leaderboard & ranking
+    const allAttempts = await this.AttemptsModel.find({
+      quizId: session.quizId,
+      isActive: false,
+    }).lean();
+
+    const totalParticipants = Math.max(1, allAttempts.length);
+    const participantUserIds = allAttempts.map((a) => a.userId).filter(Boolean);
+    const participants = await this.UserModel.find({ _id: { $in: participantUserIds } })
+      .select('username fullName profilePicture')
+      .lean();
+    const pMap = new Map(participants.map((p) => [String(p._id), p]));
+
+    const sortedAttempts = [...allAttempts].sort((a, b) => {
+      const scoreA = typeof a.score === 'number' ? a.score : 0;
+      const scoreB = typeof b.score === 'number' ? b.score : 0;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      const timeA = a.totalTimeSpentSeconds || 99999;
+      const timeB = b.totalTimeSpentSeconds || 99999;
+      return timeA - timeB;
+    });
+
+    const rankIndex = sortedAttempts.findIndex((a) => a.sessionId === sessionId);
+    const rank = rankIndex >= 0 ? rankIndex + 1 : 1;
+    const percentile =
+      totalParticipants > 0
+        ? Math.round(((totalParticipants - rank + 1) / totalParticipants) * 100)
+        : 100;
+
+    let grade = 'F';
+    if (accuracy >= 95) grade = 'A+';
+    else if (accuracy >= 85) grade = 'A';
+    else if (accuracy >= 75) grade = 'B+';
+    else if (accuracy >= 65) grade = 'B';
+    else if (accuracy >= 50) grade = 'C';
+
+    const questionsBreakdown = (quiz.questions || []).map((q, idx) => {
+      const userResp = session.Responses.find((r) => r.questionId === q.questionId);
+      const chosen = userResp?.chosenOption?.[0] || null;
+      const isCorrect = checkIsCorrect(chosen, q.answer, q.options);
+
+      return {
+        id: idx + 1,
+        questionId: q.questionId,
+        question: q.question,
+        options: q.options || [],
+        userAnswer: chosen,
+        correctAnswer: q.answer,
+        isCorrect,
+        explanation: q.explanation || '',
+        level: q.level || 'MEDIUM',
+        xp: q.xp || 200,
+        timeSpentSeconds: userResp?.timeSpentSeconds || averageTimePerQuestion,
+        reference: q.reference,
+      };
+    });
+
+    const leaderboard = sortedAttempts.map((att, idx) => {
+      const cadet = pMap.get(String(att.userId));
+      const s = typeof att.score === 'number' ? att.score : 0;
+      const p = totalQuestions > 0 ? Math.round((s / totalQuestions) * 100) : 0;
+      const t = att.totalTimeSpentSeconds || totalQuestions * 30;
+      return {
+        rank: idx + 1,
+        sessionId: att.sessionId,
+        userId: att.userId,
+        username: cadet?.username || 'Cadet Pilot',
+        fullName: cadet?.fullName || cadet?.username || 'Cadet Pilot',
+        avatar: cadet?.profilePicture || '',
+        score: s,
+        percentage: p,
+        totalTimeSpentSeconds: t,
+        avgResponseTime: totalQuestions > 0 ? Number((t / totalQuestions).toFixed(1)) : 0,
+        isCurrentUser: att.sessionId === sessionId,
+      };
+    });
+
+    return {
+      message: 'Attempt result loaded',
+      data: {
+        attempt: {
+          sessionId: session.sessionId,
+          quizId: session.quizId,
+          score,
+          totalQuestions,
+          accuracy,
+          correctCount,
+          incorrectCount,
+          unansweredCount: Math.max(0, totalQuestions - session.Responses.length),
+          totalTimeSpentSeconds,
+          averageTimePerQuestion,
+          rank,
+          totalParticipants,
+          percentile,
+          grade,
+          user: {
+            username: cadetUser?.username || 'Cadet',
+            fullName: cadetUser?.fullName || cadetUser?.username || 'Cadet',
+            avatar: cadetUser?.profilePicture || '',
+          },
+        },
+        quiz: {
+          quizId: quiz.quizId,
+          title: quiz.title,
+          coverImage: quiz.coverImage,
+          pin: quiz.pin,
+          questime: quiz.questime || 60,
+          totalQuestions,
+        },
+        questions: questionsBreakdown,
+        leaderboard,
+      },
+    };
+  }
+
+  async getLatestAttemptResult(quizId: string | undefined, userId: string) {
+    const filter: any = { userId };
+    if (quizId) {
+      filter.quizId = quizId;
+    }
+    let latestAttempt = await this.AttemptsModel.findOne({ ...filter, isActive: false }).sort({
+      updatedAt: -1,
+      lastUpdateAt: -1,
+      _id: -1,
+    });
+
+    if (!latestAttempt) {
+      latestAttempt = await this.AttemptsModel.findOne(filter).sort({
+        updatedAt: -1,
+        lastUpdateAt: -1,
+        _id: -1,
+      });
+    }
+
+    if (!latestAttempt) {
+      throw new NotFoundException('No completed attempt found');
+    }
+
+    return this.getAttemptResult(latestAttempt.sessionId, userId);
   }
 
   async getScore(sessionId: string, userId: string) {
     const user = await this.UserModel.findById(userId);
     const session = await this.AttemptsModel.findOne({ sessionId });
     if (!user || session?.userId != userId) throw new UnauthorizedException();
-    if (!session || session.isActive) {
-      throw new InternalServerErrorException('Session is still active');
+    if (!session) {
+      throw new NotFoundException('Session not found');
     }
     const quiz = await this.QuizModel.findOne({ quizId: session.quizId });
     let score = 0;
     session.Responses.forEach((response) => {
       const questionId = response.questionId;
-      const correctOption = quiz?.questions.find((question) => question.questionId === questionId)?.answer;
-      score += Number(correctOption === response.chosenOption[0]);
+      const q = quiz?.questions.find((question) => question.questionId === questionId);
+      if (q && response.chosenOption?.[0]) {
+        if (checkIsCorrect(response.chosenOption[0], q.answer, q.options)) {
+          score++;
+        }
+      }
     });
     await this.AttemptsModel.updateOne({ sessionId }, { score });
     const userAttemptsCount = Math.max(1, user.quizAttempted || 1);
@@ -661,11 +1157,22 @@ export class QuizService implements OnModuleInit {
     const user = await this.UserModel.findById(userId);
     if (!user) throw new UnauthorizedException('User not found');
 
+    const isStudentUser = user.role === 'ORG_STD' || (user.role as string) === 'ORG_USER';
+
+    // Strict RBAC on Deploy:
+    // If the quiz is an organization quiz (quiz.orgId exists) and user is a learner,
+    // they are forbidden from deploying it (training and peer sharing only).
+    if (quiz.orgId && isStudentUser) {
+      throw new ForbiddenException(
+        'Learners cannot deploy organization quizzes. Quizzes created inside an organization workspace are for personal training and peer sharing only.',
+      );
+    }
+
     const accessMode = dto.accessMode || 'PUBLIC';
     let organizationDomain = dto.organizationDomain ? dto.organizationDomain.toLowerCase().trim() : null;
 
     if (accessMode === 'ORGANIZATION') {
-      const allUserEmails = Array.isArray(user.emails) && user.emails.length > 0 ? user.emails : [user.email];
+      const allUserEmails = accountEmails(user);
       const publicDomains = [
         'gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com',
         'protonmail.com', 'aol.com', 'zoho.com', 'mail.com', 'yandex.com', 'gmx.com'
@@ -720,6 +1227,22 @@ export class QuizService implements OnModuleInit {
       liveUntil = null;
     }
 
+    const orgIdFinal = quiz.orgId || (dto.groupId ? user.orgId : null);
+    const isOrgQuiz = Boolean(orgIdFinal);
+    const isOrgStudentQuiz = isOrgQuiz && isStudentUser;
+    const isPracticeFinal = isOrgStudentQuiz ? true : (dto.isPractice ?? false);
+
+    // Strict workspace isolation: an organization quiz cannot be marked PUBLIC; a non-org quiz cannot be marked ORGANIZATION
+    let accessModeFinal: 'PUBLIC' | 'PRIVATE' | 'ORGANIZATION';
+    if (isOrgQuiz) {
+      accessModeFinal = isOrgStudentQuiz ? 'PRIVATE' : 'ORGANIZATION';
+    } else {
+      accessModeFinal = dto.accessMode === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC';
+    }
+
+    const groupIdFinal = (!isStudentUser && dto.groupId) ? dto.groupId : null;
+    const dueDateFinal = (!isStudentUser && dto.dueDate) ? new Date(dto.dueDate) : null;
+
     const updated = await this.QuizModel.findOneAndUpdate(
       { quizId },
       {
@@ -728,7 +1251,7 @@ export class QuizService implements OnModuleInit {
           ownerId: userId,
           ownerEmail: user.email,
           deploymentType,
-          accessMode,
+          accessMode: accessModeFinal,
           organizationDomain,
           status,
           scheduledFor,
@@ -739,7 +1262,10 @@ export class QuizService implements OnModuleInit {
           fullScreenLock: dto.fullScreenLock ?? true,
           shuffleChoices: dto.shuffleChoices ?? true,
           allowRetries: dto.allowRetries ?? false,
-          isPractice: dto.isPractice ?? false,
+          isPractice: isPracticeFinal,
+          orgId: orgIdFinal || null,
+          groupId: groupIdFinal,
+          dueDate: dueDateFinal,
         },
       },
       { new: true },
@@ -752,7 +1278,7 @@ export class QuizService implements OnModuleInit {
         deploymentType,
         status,
         accessMode,
-        adminUrl: `/quiz/admin?quizId=${encodeURIComponent(quizId)}`,
+        adminUrl: `/quiz/review/${encodeURIComponent(quizId)}`,
         joinUrl: `/join`,
         pin: quiz.pin,
       },
@@ -815,7 +1341,7 @@ export class QuizService implements OnModuleInit {
 
     const averageScore = completedCount > 0 ? Math.round(totalScoreSum / completedCount) : 0;
 
-    if (!quiz.coverImage) {
+    if (!quiz.coverImage || quiz.coverImage.includes('photo-1518770660439-4636190af475')) {
       quiz.coverImage = await resolveQuizRelatedImage(quiz.title);
       await quiz.save().catch(() => {});
     }
@@ -933,9 +1459,9 @@ export class QuizService implements OnModuleInit {
     const skip = (page - 1) * limit;
 
     const filter: any = {
-      isDeployed: true,
       accessMode: 'PUBLIC',
-      status: { $ne: 'DRAFT', $in: ['LIVE', 'SCHEDULED', 'ANYTIME', 'ENDED'] },
+      orgId: { $in: [null, ''] },
+      status: { $in: ['LIVE', 'SCHEDULED', 'ANYTIME', 'ENDED'] },
     };
 
     if (query.search && query.search.trim()) {
@@ -993,6 +1519,7 @@ export class QuizService implements OnModuleInit {
         attemptsCount: countMap.get(q.quizId) || 0,
         questime: q.questime || 60,
         createdAt: q.createdAt,
+        antiCheat: Boolean(q.antiCheat),
         creator: {
           username: creator?.username || 'QuizzCraft Creator',
           fullName: creator?.fullName || creator?.username || 'Creator',
@@ -1054,6 +1581,12 @@ export class QuizService implements OnModuleInit {
       highestScore: number;
       lowestScore: number;
       passRate: number;
+      averageTimeSeconds?: number;
+      averageTimePerQuestion?: number;
+      totalCorrectAnswers?: number;
+      totalIncorrectAnswers?: number;
+      overallCorrectRate?: number;
+      overallIncorrectRate?: number;
     };
     leaderboard: Array<{
       sessionId: string;
@@ -1114,6 +1647,8 @@ export class QuizService implements OnModuleInit {
     const totalQuestions = quiz.questions?.length || 0;
     let completedCount = 0;
     let totalScoreSum = 0;
+    let totalTimeSum = 0;
+    let totalCorrectAnswers = 0;
     const numericScores: number[] = [];
 
     const leaderboard = attempts
@@ -1126,6 +1661,22 @@ export class QuizService implements OnModuleInit {
           totalScoreSum += percentage;
           completedCount++;
           numericScores.push(score);
+          totalCorrectAnswers += score;
+
+          const attemptTime =
+            attempt.totalTimeSpentSeconds ||
+            (attempt.startedAt && attempt.lastUpdateAt
+              ? Math.max(
+                  1,
+                  Math.round(
+                    (new Date(attempt.lastUpdateAt).getTime() -
+                      new Date(attempt.startedAt).getTime()) /
+                      1000,
+                  ),
+                )
+              : Math.max(1, totalQuestions * 30));
+
+          totalTimeSum += attemptTime;
         }
 
         return {
@@ -1139,6 +1690,10 @@ export class QuizService implements OnModuleInit {
           percentage,
           isActive: attempt.isActive,
           lastUpdateAt: attempt.lastUpdateAt,
+          tabSwitchesCount: (attempt as any).tabSwitchesCount || 0,
+          copyAttemptsCount: (attempt as any).copyAttemptsCount || 0,
+          fullscreenExitsCount: (attempt as any).fullscreenExitsCount || 0,
+          antiCheatLogs: isOwner ? ((attempt as any).antiCheatLogs || []) : [],
         };
       })
       .sort((a, b) => b.score - a.score || b.percentage - a.percentage);
@@ -1150,13 +1705,28 @@ export class QuizService implements OnModuleInit {
     const passedCount = numericScores.filter((s) => s >= passThreshold).length;
     const passRate = completedCount > 0 ? Math.round((passedCount / completedCount) * 100) : 0;
 
+    // Aggregate metrics across all attempts for creator review
+    const totalAttemptedQuestions = completedCount * totalQuestions;
+    const totalIncorrectAnswers = Math.max(0, totalAttemptedQuestions - totalCorrectAnswers);
+    const overallCorrectRate =
+      totalAttemptedQuestions > 0
+        ? Math.round((totalCorrectAnswers / totalAttemptedQuestions) * 100)
+        : 0;
+    const overallIncorrectRate = totalAttemptedQuestions > 0 ? 100 - overallCorrectRate : 0;
+    const averageTimeSeconds =
+      completedCount > 0 ? Math.round(totalTimeSum / completedCount) : 0;
+    const averageTimePerQuestion =
+      completedCount > 0 && totalQuestions > 0
+        ? Number((averageTimeSeconds / totalQuestions).toFixed(1))
+        : 0;
+
     const canAttempt =
       quiz.status === 'LIVE' ||
       quiz.status === 'ANYTIME' ||
       (quiz.status === 'SCHEDULED' && quiz.scheduledFor && new Date() >= new Date(quiz.scheduledFor));
 
     let coverImage = quiz.coverImage;
-    if (!coverImage) {
+    if (!coverImage || coverImage.includes('photo-1518770660439-4636190af475')) {
       coverImage = await resolveQuizRelatedImage(quiz.title);
       quiz.coverImage = coverImage;
       await quiz.save().catch(() => {});
@@ -1196,11 +1766,132 @@ export class QuizService implements OnModuleInit {
           highestScore,
           lowestScore,
           passRate,
+          averageTimeSeconds,
+          averageTimePerQuestion,
+          totalCorrectAnswers,
+          totalIncorrectAnswers,
+          overallCorrectRate,
+          overallIncorrectRate,
         },
         leaderboard,
         isOwner,
         isPublic,
         canAttempt: Boolean(canAttempt),
+      },
+    };
+  }
+
+  async copyQuiz(
+    quizId: string,
+    userId: string,
+    dto: copyQuizDto,
+  ): Promise<ServiceResponse<any>> {
+    const originalQuiz = await this.QuizModel.findOne({ quizId });
+    if (!originalQuiz) {
+      throw new NotFoundException('Quiz not found');
+    }
+
+    const user = await this.UserModel.findById(userId);
+    if (!user) {
+      throw new UnauthorizedException('User not authenticated');
+    }
+
+    // Permission check: owner of quiz, super admin, or org admin if inside org
+    const isOwner =
+      originalQuiz.ownerId === userId ||
+      (originalQuiz.ownerEmail && originalQuiz.ownerEmail.toLowerCase() === user.email.toLowerCase());
+    const isSuper = user.role === 'SUPER_ADMIN' || (user as any).isSuperAdmin;
+    const isOrgAdminOfQuiz =
+      originalQuiz.orgId &&
+      user.orgId === originalQuiz.orgId &&
+      user.role === 'ORG_ADMIN';
+
+    if (!isOwner && !isSuper && !isOrgAdminOfQuiz) {
+      // Allow copying if it's a public quiz (any user can clone a public quiz into their own workspace/sandbox)
+      if (originalQuiz.accessMode !== 'PUBLIC') {
+        throw new ForbiddenException('Only the owner or authorized administrator can copy this assessment');
+      }
+    }
+
+    const targetWorkspace = dto.targetWorkspace || 'PUBLIC';
+    let newAccessMode: 'PUBLIC' | 'PRIVATE' | 'ORGANIZATION' = 'PUBLIC';
+    let newOrgId: string | null = null;
+    let newOrganizationDomain: string | null = null;
+    let isPractice = false;
+
+    if (targetWorkspace === 'ORGANIZATION') {
+      const targetOrgId = dto.orgId || user.orgId;
+      if (!targetOrgId) {
+        throw new BadRequestException('Target organization ID is required to copy a quiz into an organization workspace');
+      }
+
+      if (!isSuper && user.orgId !== targetOrgId) {
+        throw new ForbiddenException('You are not a member of the target organization');
+      }
+
+      newAccessMode = 'ORGANIZATION';
+      newOrgId = targetOrgId;
+      isPractice = user.role === 'ORG_STD' || (user.role as string) === 'ORG_USER';
+    } else if (targetWorkspace === 'PRIVATE') {
+      newAccessMode = 'PRIVATE';
+      newOrgId = null;
+      isPractice = false;
+    } else {
+      // PUBLIC
+      newAccessMode = 'PUBLIC';
+      newOrgId = null;
+      isPractice = false;
+    }
+
+    const newPin = await this.generateUniquePin();
+    const newQuizId = randomUUID();
+    const newTitle = dto.title?.trim() || `Copy of ${originalQuiz.title}`;
+
+    const newQuestions = (originalQuiz.questions || []).map((q, idx) => ({
+      questionId: randomUUID(),
+      question: q.question,
+      options: [...(q.options || [])],
+      answer: q.answer,
+      explanation: q.explanation || '',
+      level: q.level || (idx % 3 === 0 ? 'EASY' : idx % 3 === 1 ? 'MEDIUM' : 'HARD'),
+      xp: q.xp || 200,
+      reference: q.reference ? { ...q.reference } : undefined,
+    }));
+
+    const copiedQuizDoc = await (this.QuizModel as any).create({
+      quizId: newQuizId,
+      pin: newPin,
+      title: newTitle,
+      topic: (originalQuiz as any).topic || deriveTopic(newTitle, newQuestions),
+      coverImage: originalQuiz.coverImage || '',
+      ownerId: userId,
+      ownerEmail: user.email,
+      accessMode: newAccessMode,
+      orgId: newOrgId,
+      organizationDomain: newOrganizationDomain || undefined,
+      deploymentType: originalQuiz.deploymentType || 'ANYTIME',
+      isDeployed: false,
+      status: 'DRAFT',
+      isPractice,
+      antiCheat: originalQuiz.antiCheat ?? true,
+      fullScreenLock: originalQuiz.fullScreenLock ?? true,
+      shuffleChoices: originalQuiz.shuffleChoices ?? true,
+      allowRetries: originalQuiz.allowRetries ?? false,
+      immediateResult: originalQuiz.immediateResult ?? true,
+      questime: originalQuiz.questime || 60,
+      dynamicShuffle: originalQuiz.dynamicShuffle ?? true,
+      temporalLimit: originalQuiz.temporalLimit ?? true,
+      questions: newQuestions,
+    });
+
+    const quizObj = (copiedQuizDoc as any)?.toObject
+      ? (copiedQuizDoc as any).toObject()
+      : copiedQuizDoc;
+
+    return {
+      message: 'Quiz copy created successfully',
+      data: {
+        quiz: quizObj,
       },
     };
   }
