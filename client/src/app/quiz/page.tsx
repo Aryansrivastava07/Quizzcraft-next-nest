@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense } from "react
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import CosmicCanvas from "@/components/canvas/CosmicCanvas";
-import ParallaxReveal from "@/components/ui/ParallaxReveal";
+import styles from "./arena.module.css";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/lib/auth/auth-context";
 import { quizService } from "@/lib/api/quiz-service";
@@ -80,6 +80,8 @@ function ActiveQuizPlatformContent() {
   const [temporalLimit, setTemporalLimit] = useState(true);
   const [questime, setQuestime] = useState(60);
   const [questions, setQuestions] = useState<ActiveQuizQuestion[]>([]);
+  const questionPane = useRef<HTMLElement>(null);
+  const questionStrip = useRef<HTMLDivElement>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
 
   // Map of question id (1-based) to answer details
@@ -339,6 +341,21 @@ function ActiveQuizPlatformContent() {
       isMounted = false;
     };
   }, [quizIdParam, pinParam, user?.userId, user?.email]);
+
+  useEffect(() => {
+    const pane = questionPane.current;
+    if (!pane || isLoading) return;
+    pane.scrollTop = 0;
+    if (pane.parentElement) pane.parentElement.scrollTop = 0;
+    const strip = questionStrip.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (strip && selected) {
+      const delta = selected.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+      if (delta < 0 || delta + selected.offsetWidth > strip.clientWidth) {
+        strip.scrollLeft += delta - (strip.clientWidth - selected.offsetWidth) / 2;
+      }
+    }
+  }, [currentIdx, isLoading]);
 
   // Live countdown timer: strictly stops at 0 and sets isTimeExpired
   useEffect(() => {
@@ -695,7 +712,7 @@ function ActiveQuizPlatformContent() {
     (currentQ.reference?.type === "IMAGE" || currentQ.reference?.type === "VIDEO_FRAME");
 
   return (
-    <div className="min-h-screen text-on-surface font-body-md flex flex-col justify-between selection:bg-primary-container selection:text-on-primary relative overflow-x-hidden antialiased">
+    <div className={`${styles.arena} text-on-surface font-body-md selection:bg-primary-container selection:text-on-primary relative antialiased`}>
       {/* Universal Cosmic Starfield Canvas */}
       <CosmicCanvas />
 
@@ -734,19 +751,21 @@ function ActiveQuizPlatformContent() {
       )}
 
       {/* Top HUD Bar */}
-      <header className="relative z-20 w-full pt-4 pb-2 px-4 sm:px-8 border-b border-outline-variant/20 bg-surface-container-lowest/80 backdrop-blur-xl">
-        <div className="max-w-max-width-canvas mx-auto flex items-center justify-between gap-4">
+      <div className={styles.workspace}>
+      <header className="relative z-20 shrink-0 w-full pt-2 sm:pt-3 pb-2 px-3 sm:px-8 border-b border-outline-variant/20 bg-surface-container-lowest/80 backdrop-blur-xl">
+        <div className="max-w-max-width-canvas mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           
           {/* Left: Brand Identity & Exam Title */}
-          <div className="flex items-center gap-3">
+          <div className="min-w-0 flex items-center gap-3">
             <Link
               href="/"
-              className="flex items-center gap-2 text-on-surface hover:opacity-90 transition-opacity"
+              aria-label="QuizzCraft home"
+              className="min-w-0 flex items-center gap-2 text-on-surface hover:opacity-90 transition-opacity"
             >
               <div className="w-8 h-8 rounded-lg bg-surface-container-high border border-outline-variant/40 flex items-center justify-center">
                 <span className="material-symbols-outlined text-primary text-lg">bolt</span>
               </div>
-              <div className="flex flex-col">
+              <div className="hidden sm:flex min-w-0 flex-col">
                 <span className="font-label-code text-xs text-primary font-bold tracking-wide">
                   QuizzCraft // ARENA
                 </span>
@@ -758,7 +777,7 @@ function ActiveQuizPlatformContent() {
           </div>
 
           {/* Right: Telemetry & Controls */}
-          <div className="flex items-center gap-2 sm:gap-3 text-xs font-label-code">
+          <div className="flex flex-wrap items-center gap-1 sm:gap-2 text-xs font-label-code">
             
             {/* Anti-Cheat Shield Badge */}
             {antiCheatEnabled && (
@@ -790,7 +809,7 @@ function ActiveQuizPlatformContent() {
 
             {/* Question Counter Pill */}
             <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-surface-container-high border border-outline-variant/40">
-              <span className="text-on-surface-variant">Question</span>
+              <span className="hidden sm:inline text-on-surface-variant">Question</span>
               <span className="text-primary font-bold text-sm">
                 {(currentQ.id).toString().padStart(2, "0")}
               </span>
@@ -831,8 +850,8 @@ function ActiveQuizPlatformContent() {
       </header>
 
       {/* Main Question Cockpit */}
-      <main className="relative z-10 flex-1 flex flex-col justify-center px-4 sm:px-8 py-6 max-w-max-width-canvas w-full mx-auto">
-        <ParallaxReveal direction="up" distance={20} duration={650} className="w-full">
+      <main ref={questionPane} aria-label="Current question" tabIndex={0} className={`${styles.questionPane} relative z-10 px-3 sm:px-8 py-3 sm:py-5`}>
+        <div className="w-full min-w-0 max-w-max-width-canvas mx-auto my-auto">
           <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-lowest/80 backdrop-blur-2xl p-5 sm:p-8 shadow-2xl transition-all duration-300">
             
             {/* Time Expired Notice Banner */}
@@ -866,7 +885,9 @@ function ActiveQuizPlatformContent() {
               </div>
 
               <button
-                onClick={handleToggleMark}
+                aria-label="Mark question for review"
+              aria-pressed={markedQuestions.includes(currentQ.id)}
+              onClick={handleToggleMark}
                 className={`flex items-center gap-1 text-xs font-label-code transition-colors cursor-pointer ${
                   markedQuestions.includes(currentQ.id)
                     ? "text-amber-accent font-bold"
@@ -901,7 +922,7 @@ function ActiveQuizPlatformContent() {
               {hasVisualMedia && (
                 <div className="lg:col-span-5 flex flex-col gap-3">
                   <div className="relative rounded-xl overflow-hidden border border-outline-variant/30 bg-surface-container-low group shadow-lg">
-                    <div className="aspect-video sm:aspect-square w-full relative overflow-hidden bg-surface-container-lowest flex items-center justify-center">
+                    <div className="aspect-video lg:aspect-square w-full relative overflow-hidden bg-surface-container-lowest flex items-center justify-center">
                       {currentQ.reference?.type === "VIDEO_FRAME" ? (
                         <div className="relative w-full h-full bg-black flex items-center justify-center">
                           <video
@@ -941,7 +962,7 @@ function ActiveQuizPlatformContent() {
                     </div>
 
                     <div className="p-2.5 border-t border-outline-variant/20 bg-surface-container-low/70 flex items-center justify-between text-xs">
-                      <p className="font-body-sm text-[11px] text-on-surface-variant italic truncate pr-2">
+                      <p className="font-body-sm text-[11px] text-on-surface-variant italic break-words pr-2">
                         {currentQ.reference?.caption ||
                           currentQ.visualCaption ||
                           `Exhibit ${currentQ.id.toString().padStart(2, "0")}`}
@@ -1052,7 +1073,7 @@ function ActiveQuizPlatformContent() {
                       </div>
 
                       {/* Statement */}
-                      <div className="flex-1 pt-0.5">
+                      <div className="min-w-0 flex-1 pt-0.5">
                         <p
                           className={`text-xs sm:text-sm leading-relaxed ${
                             isSelected ? "text-on-surface font-medium" : "text-on-surface"
@@ -1125,21 +1146,24 @@ function ActiveQuizPlatformContent() {
             </div>
 
           </div>
-        </ParallaxReveal>
+        </div>
       </main>
+      </div>
 
       {/* ============================================================ */}
       {/* BOTTOM CONTROL BAR:                                          */}
       {/* LEFT: Flag Question + Question Array                         */}
       {/* RIGHT: Prev & Next Adjacent Buttons                          */}
       {/* ============================================================ */}
-      <footer className="relative z-20 w-full pb-6 pt-2 px-4 sm:px-8">
-        <div className="max-w-max-width-canvas mx-auto bg-surface-container-low/85 backdrop-blur-xl border border-outline-variant/30 rounded-2xl p-3 sm:px-6 flex flex-col md:flex-row items-center justify-between gap-4 shadow-2xl">
+      <footer className={`${styles.footer} relative z-20 w-full pt-1 px-2 sm:px-6`}>
+        <div className="max-w-max-width-canvas mx-auto bg-surface-container-low/85 backdrop-blur-xl border border-outline-variant/30 rounded-2xl p-2 sm:px-4 flex flex-col md:flex-row items-center justify-between gap-1 md:gap-4 shadow-2xl">
           
           {/* LEFT SIDE: Flag Question + Question Array Matrix */}
-          <div className="flex items-center gap-3 w-full md:w-auto overflow-x-auto justify-between md:justify-start">
+          <div className="flex min-w-0 items-center gap-2 w-full md:flex-1">
             <button
               type="button"
+              aria-label="Mark question for review"
+              aria-pressed={markedQuestions.includes(currentQ.id)}
               onClick={handleToggleMark}
               className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-label-code transition-colors shrink-0 cursor-pointer ${
                 markedQuestions.includes(currentQ.id)
@@ -1156,7 +1180,7 @@ function ActiveQuizPlatformContent() {
             </button>
 
             {/* Question Array Matrix */}
-            <div className="flex items-center gap-1.5 overflow-x-auto py-1 px-1 font-label-code text-xs max-w-xs sm:max-w-md">
+            <div ref={questionStrip} role="group" aria-label="Jump to question" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain py-1.5 px-1 font-label-code text-xs">
               {questions.map((q, idx) => {
                 const isDone = Boolean(selectedAnswers[q.id]);
                 const isCurrent = idx === currentIdx;
@@ -1183,6 +1207,9 @@ function ActiveQuizPlatformContent() {
                   <button
                     key={q.id}
                     type="button"
+                    aria-label={`Question ${q.id}${isFlagged ? ", flagged" : ""}`}
+                    aria-current={idx === currentIdx ? "step" : undefined}
+                    disabled={isSubmitting}
                     onClick={() => setCurrentIdx(idx)}
                     className={`w-7 h-7 flex-shrink-0 rounded-lg font-bold flex items-center justify-center transition-all relative cursor-pointer ${btnColor}`}
                   >
@@ -1197,12 +1224,12 @@ function ActiveQuizPlatformContent() {
           </div>
 
           {/* RIGHT SIDE: Previous & Next Buttons Adjacent to Each Other */}
-          <div className="flex items-center gap-2.5 w-full md:w-auto justify-end shrink-0">
+          <div className="flex items-center gap-2 w-full md:w-auto justify-end shrink-0">
             <button
               type="button"
               onClick={handlePrev}
               disabled={currentIdx === 0 || isSubmitting}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 hover:border-outline text-on-surface font-headline-sm text-xs sm:text-sm font-semibold transition-colors disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              className="flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 hover:border-outline text-on-surface font-headline-sm text-xs sm:text-sm font-semibold transition-colors disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             >
               <span className="material-symbols-outlined text-base">arrow_back</span>
               <span>Previous</span>
@@ -1212,7 +1239,7 @@ function ActiveQuizPlatformContent() {
               type="button"
               disabled={isSubmitting}
               onClick={handleNext}
-              className="px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary-container/90 text-white font-headline-sm text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm border border-white/10 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+              className="flex-1 md:flex-none px-3 sm:px-5 py-2.5 rounded-xl bg-primary-container hover:bg-primary-container/90 text-white font-headline-sm text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 shadow-sm border border-white/10 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
             >
               <span>
                 {currentIdx === questions.length - 1
