@@ -67,6 +67,8 @@ function JoinQuizContent() {
   const [waitlistSuccessMsg, setWaitlistSuccessMsg] = useState<string | null>(null);
 
   // Link Organization Email state
+  const [challengeEmail, setChallengeEmail] = useState("");
+  const [emailLinkCode, setEmailLinkCode] = useState("");
   const [orgEmailInput, setOrgEmailInput] = useState("");
   const [isLinkingOrg, setIsLinkingOrg] = useState(false);
   const [orgLinkError, setOrgLinkError] = useState<string | null>(null);
@@ -384,7 +386,15 @@ function JoinQuizContent() {
 
     setIsLinkingOrg(true);
     try {
-      await profileService.linkEmail(emailToLink);
+      if (challengeEmail !== emailToLink) {
+        await profileService.requestEmailLink(emailToLink);
+        setChallengeEmail(emailToLink);
+        setEmailLinkCode("");
+        return;
+      }
+      await profileService.linkEmail(emailToLink, emailLinkCode.trim());
+      setChallengeEmail("");
+      setEmailLinkCode("");
       await refreshUser();
       setOrgLinkSuccess(`Email linked successfully! Entering quiz arena...`);
 
@@ -820,6 +830,14 @@ function JoinQuizContent() {
                               placeholder={`cadet@${restrictedData.organizationDomain}`}
                               className="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline-variant/40 text-xs text-white focus:outline-none focus:border-amber-400"
                             />
+                            {challengeEmail && challengeEmail === orgEmailInput.trim().toLowerCase() && (
+                              <label className="text-xs">Code sent to {challengeEmail}
+                                <input aria-label="Email verification code" autoComplete="one-time-code"
+                                  value={emailLinkCode} onChange={e => setEmailLinkCode(e.target.value)}
+                                  className="block rounded border px-2 py-1 bg-surface-container text-white" />
+                                <button type="button" onClick={() => setChallengeEmail("")}>Request a new code</button>
+                              </label>
+                            )}
                             {orgLinkError && (
                               <p className="text-[11px] text-red-400">{orgLinkError}</p>
                             )}

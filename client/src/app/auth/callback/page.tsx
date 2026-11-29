@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { localRedirect } from "@/lib/auth/redirect";
 import { useAuth } from "@/lib/auth/auth-context";
 
 function AuthCallbackContent() {
@@ -13,7 +14,7 @@ function AuthCallbackContent() {
   useEffect(() => {
     const errorParam = searchParams.get("error");
     const redirectParam = searchParams.get("redirect") || "/profile";
-    const successParam = searchParams.get("success");
+    let active = true;
 
     if (errorParam) {
       router.replace(`/auth?error=${encodeURIComponent(errorParam)}`);
@@ -23,10 +24,11 @@ function AuthCallbackContent() {
     async function finishGoogleAuth() {
       try {
         setStatusMessage("Verifying secure session credentials...");
-        await refreshUser();
+        const user = await refreshUser();
+        if (!active) return;
+        if (!user) throw new Error("Your session could not be verified. Please sign in again.");
         setStatusMessage("Access granted! Entering QuizzCraft...");
-        const target = redirectParam.startsWith("/") ? redirectParam : `/${redirectParam}`;
-        router.replace(target);
+        router.replace(localRedirect(redirectParam));
       } catch (err: any) {
         console.error("Failed to complete Google OAuth session:", err);
         router.replace(`/auth?error=${encodeURIComponent(err?.message || "Failed to establish authenticated session.")}`);
@@ -34,6 +36,7 @@ function AuthCallbackContent() {
     }
 
     finishGoogleAuth();
+    return () => { active = false; };
   }, [searchParams, router, refreshUser]);
 
   return (

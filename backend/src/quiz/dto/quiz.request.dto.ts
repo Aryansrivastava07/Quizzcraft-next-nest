@@ -1,4 +1,5 @@
-import { IsNotEmpty, IsOptional, isString, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsNumber, Min, ValidateNested, IsNotEmpty, IsOptional, isString, IsString } from 'class-validator';
 
 export class generateQuizDto {
   @IsOptional()
@@ -43,7 +44,26 @@ export class attemptQuizDto {
   quizId!: string;
 }
 
+export class AttemptAnswer {
+  @IsString()
+  @IsNotEmpty()
+  questionId!: string;
+
+  @IsString()
+  option!: string;
+
+  @IsNumber()
+  @Min(0)
+  timeSpentSeconds!: number;
+}
+
 export class answerQuizDto {
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AttemptAnswer)
+  answers?: AttemptAnswer[];
+
   @IsString()
   @IsNotEmpty()
   questionId!: string;
@@ -164,4 +184,4 @@ export class copyQuizDto {
   @IsOptional()
   @IsString()
   orgId?: string;
-}
+}

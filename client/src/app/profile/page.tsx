@@ -71,6 +71,8 @@ function ProfileContent() {
   const [linkedEmails, setLinkedEmails] = useState<string[]>(
     user?.emails || (user?.email ? [user.email] : [])
   );
+  const [challengeEmail, setChallengeEmail] = useState("");
+  const [emailLinkCode, setEmailLinkCode] = useState("");
   const [newOrgEmail, setNewOrgEmail] = useState("");
   const [showAddEmailForm, setShowAddEmailForm] = useState(false);
   const [isLinkingEmail, setIsLinkingEmail] = useState(false);
@@ -508,7 +510,15 @@ function ProfileContent() {
 
     setIsLinkingEmail(true);
     try {
-      const res = await profileService.linkEmail(clean);
+      if (challengeEmail !== clean) {
+        await profileService.requestEmailLink(clean);
+        setChallengeEmail(clean);
+        setEmailLinkCode("");
+        return;
+      }
+      const res = await profileService.linkEmail(clean, emailLinkCode.trim());
+      setChallengeEmail("");
+      setEmailLinkCode("");
       if (res?.data?.emails) {
         setLinkedEmails(res.data.emails);
       } else {
@@ -1610,6 +1620,15 @@ function ProfileContent() {
                         </button>
                       </div>
 
+                      <button type="button" className="text-sm text-primary" onClick={async () => {
+                        try {
+                          const result = await authService.startGoogleLink();
+                          window.location.assign(result.data.authUrl);
+                        } catch (err) {
+                          setToastMessage(err instanceof Error ? err.message : "Could not start Google account linking.");
+                        }
+                      }}>Link Google account</button>
+
                       {/* Add Institutional Email Form */}
                       {showAddEmailForm && (
                         <div className="p-4 rounded-2xl bg-surface-container/80 border border-primary/40 space-y-3 animate-fadeIn">
@@ -1624,6 +1643,14 @@ function ProfileContent() {
                               placeholder="e.g. cadet@mit.edu or researcher@company.com"
                               className="flex-1 px-3.5 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
                             />
+                            {challengeEmail && challengeEmail === newOrgEmail.trim().toLowerCase() && (
+                              <label className="text-xs">Code sent to {challengeEmail}
+                                <input aria-label="Email verification code" autoComplete="one-time-code"
+                                  value={emailLinkCode} onChange={e => setEmailLinkCode(e.target.value)}
+                                  className="block rounded border px-2 py-1 bg-surface-container text-white" />
+                                <button type="button" onClick={() => setChallengeEmail("")}>Request a new code</button>
+                              </label>
+                            )}
                             <button
                               type="button"
                               onClick={handleLinkNewEmail}

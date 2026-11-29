@@ -23,6 +23,9 @@ export class Attempts {
   @Prop({ type: String, default: null })
   startedAt?: string;
 
+  @Prop({ type: Date })
+  submittedAt?: Date;
+
   @Prop({ type: Number, default: 0 })
   totalTimeSpentSeconds?: number;
 

@@ -7,13 +7,14 @@ import {
   Req,
   UseGuards,
   HttpCode,
+  HttpException,
   UnauthorizedException,
   Get,
   Query,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthService } from './auth.service';
-import { GOOGLE_STATE_TTL_MS } from '../schemas/google-oauth-state.schema';
+import { GOOGLE_STATE_TTL_MS, type GoogleSignInContext } from '../schemas/google-oauth-state.schema';
 import { RegisterAuthDto, LoginAuthDto, LogoutAuthDto, VerifyOTPAuthDto, SendPasswordResetMailAuthDto, ResetPasswordAuthDto, ResendOTP, GoogleAuthDto } from './dto/auth.request.dto';
 import { LoggingInterceptor } from '../common/interceptors/logging.interceptor';
 import { SanitizeInterceptor } from '../common/interceptors/sanitize.interceptor';
@@ -185,9 +186,12 @@ export class AuthController {
   @UseGuards(ResetPassGuard)
   @HttpCode(200)
   @Post('reset-password')
-  ResetPassword(@Body() dto: ResetPasswordAuthDto, @Res({ passthrough: true }) response: Response) {
+  ResetPassword(@Req() req, @Body() dto: ResetPasswordAuthDto, @Res({ passthrough: true }) response: Response) {
     response.clearCookie('RESET_PASS_TOKEN', { path: '/' });
-    return this.authService.ResetPassword(dto);
+    if (!req.user?.email || dto.email.trim().toLowerCase() !== req.user.email.toLowerCase()) {
+      throw new UnauthorizedException('Password reset verification does not match this account.');
+    }
+    return this.authService.ResetPassword({ ...dto, email: req.user.email });
   }
 
   private googleStateCookie(req: any, state: string) {
@@ -207,17 +211,7 @@ export class AuthController {
     @Query('group') group?: string,
   ) {
     try {
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-      const host = req.headers['x-forwarded-host'] || req.get('host');
-      const customCallbackUrl = `${protocol}://${host}/auth/google/callback`;
-
-      const { authUrl, state, browserToken } = await this.authService.getGoogleAuthUrl(
-        { redirect, org, group },
-        customCallbackUrl,
-      );
-      const cookie = this.googleStateCookie(req, state);
-      response.cookie(cookie.name, browserToken, { ...cookie.options, maxAge: GOOGLE_STATE_TTL_MS });
-      response.set('Cache-Control', 'no-store');
+      const authUrl = await this.startGoogle(req, response, { redirect, org, group });
       return response.redirect(authUrl);
     } catch (err: any) {
       const frontendUrl =
@@ -227,6 +221,26 @@ export class AuthController {
       );
       return response.redirect(`${frontendUrl}/auth?error=${errorMsg}`);
     }
+  }
+
+  private async startGoogle(req: any, response: Response, context: GoogleSignInContext) {
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const { authUrl, state, browserToken } = await this.authService.getGoogleAuthUrl(
+      context, `${protocol}://${host}/auth/google/callback`,
+    );
+    const cookie = this.googleStateCookie(req, state);
+    response.cookie(cookie.name, browserToken, { ...cookie.options, maxAge: GOOGLE_STATE_TTL_MS });
+    response.set('Cache-Control', 'no-store');
+    return authUrl;
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('google/link')
+  async linkGoogle(@Req() req, @Res({ passthrough: true }) response: Response) {
+    if (!req.is('application/json')) throw new UnauthorizedException('Expected JSON request');
+    const authUrl = await this.startGoogle(req, response, { linkUserId: req.user.userId, redirect: '/profile' });
+    return { message: 'Choose your Google account', data: { authUrl } };
   }
 
   @Get('google/callback')
@@ -244,6 +258,7 @@ export class AuthController {
       const cookie = this.googleStateCookie(req, state || '');
       const context = await this.authService.consumeGoogleState(state, req.cookies?.[cookie.name]);
       response.clearCookie(cookie.name, cookie.options);
+      if (context.linkUserId) this.authService.verifyGoogleLinkSession(context.linkUserId, req.cookies?.accessToken);
       if (error || !code) {
         return response.redirect(`${frontendUrl}/auth?error=${encodeURIComponent(error || 'No authorization code provided by Google')}`);
       }
@@ -263,7 +278,7 @@ export class AuthController {
       );
     } catch (err: any) {
       return response.redirect(
-        `${frontendUrl}/auth?error=${encodeURIComponent(err.message || 'Failed to authenticate with Google')}`,
+        `${frontendUrl}/auth?error=${encodeURIComponent(err instanceof HttpException ? err.message : 'Google sign-in could not be completed. Please try again.')}`,
       );
     }
   }
@@ -275,6 +290,7 @@ export class AuthController {
     @Body() dto: GoogleAuthDto,
     @Res({ passthrough: true }) response: Response,
   ) {
+    if (!req.is('application/json')) throw new UnauthorizedException('Expected JSON request');
     const result = await this.authService.handleGoogleTokenLogin(dto);
     const { accessToken, refreshToken, ...res } = result.data;
 

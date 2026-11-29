@@ -1,3 +1,5 @@
+import { isEmail } from 'class-validator';
+import { createHash, randomBytes } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -13,7 +15,7 @@ import {
   updateSettingsDto,
   createSupportTicketDto,
 } from './dto/profile.request.dto';
-import { User } from '../schemas/user.schema';
+import { accountEmails, User } from '../schemas/user.schema';
 import { Model } from 'mongoose';
 import { Quiz } from '../schemas/quiz.schema';
 import { Attempts } from '../schemas/attempts.schema';
@@ -95,7 +97,7 @@ export class ProfileService {
   ): Promise<ServiceResponse<any>> {
     const { email } = dto;
     const user = await this.UserModel.findOne({
-      $or: [{ email: email }, { emails: email }],
+      $or: [{ email: email }, { confirmedEmails: email }],
     })
       .select('-password -verificationId -verificationIdExpiry -refreshToken')
       .lean();
@@ -104,9 +106,7 @@ export class ProfileService {
     }
     const populatedUser = {
       ...user,
-      emails: Array.isArray((user as any).emails) && (user as any).emails.length > 0
-        ? (user as any).emails
-        : [(user as any).email],
+      emails: accountEmails(user),
     };
     return {
       message: 'User profile found',
@@ -277,7 +277,7 @@ export class ProfileService {
 
       const userEmails = [
         email,
-        ...(Array.isArray(user?.emails) ? user.emails : []),
+        ...(user ? accountEmails(user) : []),
       ].filter(Boolean);
 
       const conditions: any[] = [
@@ -489,70 +489,53 @@ export class ProfileService {
     }
   }
 
-  async linkEmail(
-    userId: string,
-    rawEmail: string,
-  ): Promise<ServiceResponse<{ email: string; emails: string[] }>> {
-    const emailToLink = (rawEmail || '').toLowerCase().trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailToLink)) {
-      throw new BadRequestException('Invalid email address format');
-    }
-
-    const existingUser = await this.UserModel.findOne({
-      $or: [{ email: emailToLink }, { emails: emailToLink }],
-    });
-
-    if (existingUser && String(existingUser._id) !== String(userId)) {
-      throw new ConflictException('This email is already associated with another account');
-    }
-
-    const user = await this.UserModel.findById(userId);
-    if (!user) throw new NotFoundException('User not found');
-
-    const currentEmails = Array.isArray(user.emails) && user.emails.length > 0
-      ? user.emails
-      : [user.email];
-
-    if (!currentEmails.includes(emailToLink)) {
-      currentEmails.push(emailToLink);
-      user.emails = currentEmails;
-      await user.save();
-    }
-
-    return {
-      message: 'Email linked successfully',
-      data: {
-        email: user.email,
-        emails: user.emails,
-      },
-    };
+  private normalizeLinkEmail(rawEmail: unknown): string {
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    if (!isEmail(email)) throw new BadRequestException('Invalid email address format');
+    return email;
   }
 
-  async unlinkEmail(
-    userId: string,
-    rawEmail: string,
-  ): Promise<ServiceResponse<{ email: string; emails: string[] }>> {
-    const emailToRemove = (rawEmail || '').toLowerCase().trim();
-    const user = await this.UserModel.findById(userId);
-    if (!user) throw new NotFoundException('User not found');
+  async requestEmailLink(userId: string, rawEmail: string) {
+    const email = this.normalizeLinkEmail(rawEmail);
+    const code = randomBytes(6).toString('hex');
+    const digest = createHash('sha256').update(`${userId}:${email}:${code}`).digest('hex');
+    const ttl = 10 * 60_000;
+    const challenge = await this.UserModel.updateOne({
+      _id: userId,
+      $or: [{ emailLinkExpiresAt: { $exists: false } }, { emailLinkExpiresAt: { $lt: new Date(Date.now() + ttl - 60_000) } }],
+    }, { $set: { emailLinkDigest: digest, emailLinkExpiresAt: new Date(Date.now() + ttl) } });
+    if (!challenge.matchedCount) throw new BadRequestException('Wait one minute before requesting another code.');
+    const result = await this.mailService.sendVerificationEmail(email, code);
+    if (result.error) throw new InternalServerErrorException('Could not send verification email.');
+    return { message: 'Check your email for the verification code.', data: { sent: true } };
+  }
 
-    if (user.email === emailToRemove) {
-      throw new BadRequestException('Cannot unlink primary account email');
+  async linkEmail(userId: string, rawEmail: string, code: string) {
+    const email = this.normalizeLinkEmail(rawEmail);
+    if (typeof code !== 'string' || !/^[a-f0-9]{12}$/i.test(code)) throw new BadRequestException('Enter the emailed verification code.');
+    const existing = await this.UserModel.exists({ _id: { $ne: userId }, email });
+    if (existing) throw new ConflictException('This email belongs to another account.');
+    const digest = createHash('sha256').update(`${userId}:${email}:${code.toLowerCase()}`).digest('hex');
+    try {
+      const user = await this.UserModel.findOneAndUpdate({
+        _id: userId, emailLinkDigest: digest, emailLinkExpiresAt: { $gt: new Date() },
+      }, {
+        $addToSet: { confirmedEmails: email, emails: email },
+        $unset: { emailLinkDigest: 1, emailLinkExpiresAt: 1 },
+      }, { new: true });
+      if (!user) throw new BadRequestException('The code is invalid or expired.');
+      return { message: 'Email linked successfully', data: { email: user.email, emails: accountEmails(user) } };
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 11000) throw new ConflictException('This email belongs to another account.');
+      throw error;
     }
+  }
 
-    const currentEmails = Array.isArray(user.emails) && user.emails.length > 0
-      ? user.emails
-      : [user.email];
-
-    user.emails = currentEmails.filter((e) => e !== emailToRemove);
-    await user.save();
-
-    return {
-      message: 'Email unlinked successfully',
-      data: {
-        email: user.email,
-        emails: user.emails,
-      },
-    };
+  async unlinkEmail(userId: string, rawEmail: string) {
+    const email = this.normalizeLinkEmail(rawEmail);
+    const user = await this.UserModel.findOneAndUpdate({ _id: userId, email: { $ne: email } },
+      { $pull: { emails: email, confirmedEmails: email } }, { new: true });
+    if (!user) throw new BadRequestException('Cannot unlink primary account email');
+    return { message: 'Email unlinked successfully', data: { email: user.email, emails: accountEmails(user) } };
   }
 }

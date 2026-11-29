@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   HttpCode,
+  Header,
   Post,
   UseGuards,
   UseInterceptors,
@@ -73,10 +74,11 @@ export class QuizController {
 
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
   @Get('attempt/:quizId')
   async createAttempt(@Param() dto: attemptQuizDto, @Request() req) {
     const userId = req.user.userId;
-    return this.quizService.createAttempt(dto, userId);
+    return this.quizService.createAttempt(dto, userId, req.user.email);
   }
 
   @UseGuards(JwtAuthGuard)

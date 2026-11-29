@@ -82,6 +82,8 @@ function DeployScheduleContent() {
   const [userEmails, setUserEmails] = useState<string[]>([]);
   const [userOrgEmails, setUserOrgEmails] = useState<string[]>([]);
   const [showLinkOrgEmailModal, setShowLinkOrgEmailModal] = useState(false);
+  const [challengeEmail, setChallengeEmail] = useState("");
+  const [emailLinkCode, setEmailLinkCode] = useState("");
   const [newOrgEmailInput, setNewOrgEmailInput] = useState("");
   const [linkEmailError, setLinkEmailError] = useState<string | null>(null);
   const [isLinkingEmail, setIsLinkingEmail] = useState(false);
@@ -459,7 +461,15 @@ function DeployScheduleContent() {
 
     setIsLinkingEmail(true);
     try {
-      const res = await profileService.linkEmail(emailToLink);
+      if (challengeEmail !== emailToLink) {
+        await profileService.requestEmailLink(emailToLink);
+        setChallengeEmail(emailToLink);
+        setEmailLinkCode("");
+        return;
+      }
+      const res = await profileService.linkEmail(emailToLink, emailLinkCode.trim());
+      setChallengeEmail("");
+      setEmailLinkCode("");
       if (res?.data?.emails) {
         setUserEmails(res.data.emails);
         const orgs = res.data.emails.filter((em) => isOrgEmail(em));
@@ -1436,6 +1446,14 @@ function DeployScheduleContent() {
                   placeholder="e.g. yourname@stanford.edu or user@company.com"
                   className="w-full bg-surface-container-high text-white border border-outline-variant/60 rounded-xl px-3 py-2 text-xs outline-none focus:border-tertiary"
                 />
+                            {challengeEmail && challengeEmail === newOrgEmailInput.trim().toLowerCase() && (
+                              <label className="text-xs">Code sent to {challengeEmail}
+                                <input aria-label="Email verification code" autoComplete="one-time-code"
+                                  value={emailLinkCode} onChange={e => setEmailLinkCode(e.target.value)}
+                                  className="block rounded border px-2 py-1 bg-surface-container text-white" />
+                                <button type="button" onClick={() => setChallengeEmail("")}>Request a new code</button>
+                              </label>
+                            )}
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">

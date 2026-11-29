@@ -5,6 +5,7 @@ import {
   Organization,
   OrgMember,
   SuperAdminStats,
+  AdminUserActivity,
   UserMe,
   Quiz,
 } from "./types";
@@ -63,6 +64,13 @@ export const orgService = {
   /**
    * Super Admin: Overview statistics across all tenants
    */
+  async getSuperAdminUsers(search: string, page: number) {
+    const query = new URLSearchParams({ search, page: String(page) });
+    return apiClient<{ users: AdminUserActivity[]; total: number; pageSize: number }>(
+      `${API_ROUTES.superAdmin.users}?${query}`
+    );
+  },
+
   async getSuperAdminStats() {
     return apiClient<SuperAdminStats>(API_ROUTES.superAdmin.stats, {
       method: "GET",

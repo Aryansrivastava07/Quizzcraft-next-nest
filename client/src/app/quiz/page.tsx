@@ -92,6 +92,7 @@ function ActiveQuizPlatformContent() {
   const [isTimeExpired, setIsTimeExpired] = useState(false);
   const [markedQuestions, setMarkedQuestions] = useState<number[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [quizStartTime, setQuizStartTime] = useState<number>(() => Date.now());
   const [questionTimes, setQuestionTimes] = useState<Record<string, number>>({});
@@ -151,6 +152,8 @@ function ActiveQuizPlatformContent() {
     async function loadQuizData() {
       setIsLoading(true);
       setError(null);
+      setSubmitError("");
+      setSessionId(null);
 
       try {
         let fetchedQuiz: Quiz | null = null;
@@ -196,22 +199,16 @@ function ActiveQuizPlatformContent() {
         }
 
         // Validate deployment status: non-owners cannot enter an undeployed or draft quiz
-        const isPractice = searchParams.get("mode") === "practice" || searchParams.get("preview") === "true";
-        const currentUserId = user?.userId || (user as any)?._id || (user as any)?.id;
-        const isOwner = Boolean(
-          user &&
-          (
-            (fetchedQuiz as any).ownerId === currentUserId ||
-            (fetchedQuiz as any).userId === currentUserId ||
-            (fetchedQuiz as any).ownerEmail === user.email
-          )
-        );
+        const currentUserId = user?.userId || (user as any)?._id;
+        const isOwner = Boolean(fetchedQuiz.ownerId
+          ? currentUserId && fetchedQuiz.ownerId === currentUserId
+          : user?.email && fetchedQuiz.ownerEmail === user.email);
         const isDraft =
           (fetchedQuiz as any).status === "DRAFT" ||
           (!fetchedQuiz.isDeployed &&
             (fetchedQuiz as any).status !== "ANYTIME" &&
             (fetchedQuiz as any).status !== "LIVE");
-        if (isDraft && !isPractice && !isOwner) {
+        if (isDraft && !isOwner) {
           setError(
             "This quiz is currently a draft and has not been deployed yet. Please wait for the host to launch it before entering."
           );
@@ -298,29 +295,37 @@ function ActiveQuizPlatformContent() {
           };
         });
 
+        const attempt = await quizService.createAttempt(fetchedQuiz.quizId);
+        if (!isMounted) return;
+        const session = attempt.data?.session || attempt.data?.createSession;
+        if (!session?.sessionId) throw new Error("Could not start a recorded attempt. Please try again.");
+        setSessionId(session.sessionId);
+        const restored: typeof selectedAnswers = {};
+        const times: Record<string, number> = {};
+        let restoredScore = 0;
+        for (const response of session.Responses || []) {
+          const question = mapped.find(q => q.questionId === response.questionId);
+          const option = question?.options.find(o => o.text === response.chosenOption[0]);
+          if (question && option) {
+            restored[question.id] = option;
+            times[question.questionId] = response.timeSpentSeconds || 0;
+            if (option.isCorrect) restoredScore += question.xp;
+          }
+        }
         setQuestions(mapped);
         setCurrentIdx(0);
-        setSelectedAnswers({});
-        setScore(0);
+        setSelectedAnswers(restored);
+        setScore(restoredScore);
         setStreak(0);
         setTimeLeft(hasTemporalLimit ? mapped.length * qTime : 99999);
         setIsTimeExpired(false);
         hasAutoSubmittedRef.current = false;
-        setQuizStartTime(Date.now());
+        setQuizStartTime(Date.parse(session.startedAt || "") || Date.now());
         setLastQuestionChangeTime(Date.now());
-        setQuestionTimes({});
+        setQuestionTimes(times);
 
-        // Establish an attempt session in backend
-        try {
-          const attemptRes = await quizService.createAttempt(fetchedQuiz.quizId);
-          const session = attemptRes.data?.session || attemptRes.data?.createSession;
-          if (session?.sessionId) {
-            setSessionId(session.sessionId);
-          }
-        } catch (attemptErr) {
-          console.warn("Attempt session sync initialized in client mode:", attemptErr);
-        }
       } catch (err: any) {
+        if (!isMounted) return;
         console.error("Quiz loading error:", err);
         setError(err?.message || "Failed to load quiz telemetry.");
       } finally {
@@ -333,7 +338,7 @@ function ActiveQuizPlatformContent() {
     return () => {
       isMounted = false;
     };
-  }, [quizIdParam, pinParam]);
+  }, [quizIdParam, pinParam, user?.userId, user?.email]);
 
   // Live countdown timer: strictly stops at 0 and sets isTimeExpired
   useEffect(() => {
@@ -482,46 +487,33 @@ function ActiveQuizPlatformContent() {
         (questionTimes[currentQ?.questionId || ""] || 0) +
         Math.max(1, Math.round((Date.now() - lastQuestionChangeTime) / 1000));
 
-      let activeSessionId = sessionId;
-      if (!activeSessionId && quizId) {
-        try {
-          const fallbackRes = await quizService.createAttempt(quizId);
-          const fbSession = fallbackRes.data?.session || fallbackRes.data?.createSession;
-          if (fbSession?.sessionId) {
-            activeSessionId = fbSession.sessionId;
-            setSessionId(fbSession.sessionId);
-          }
-        } catch (fbErr) {
-          console.warn("Could not create fallback attempt session on submit:", fbErr);
-        }
-      }
-
+      setSubmitError("");
       try {
-        if (activeSessionId && currentQ) {
-          const finalChoice = selectedAnswers[currentQ.id]?.text || "";
-          await quizService.submitAttempt(activeSessionId, {
-            questionId: currentQ.questionId,
-            option: finalChoice,
-            timeSpentSeconds: finalQTime,
-            totalTimeSpentSeconds,
-            tabSwitchesCount,
-            copyAttemptsCount,
-            fullscreenExitsCount,
-            antiCheatLogs,
-          });
-        }
-      } catch (err) {
-        console.error("Submission error:", err);
-      } finally {
-        setIsSubmitting(false);
-        if (typeof window !== "undefined" && activeSessionId) {
+        if (!sessionId || !currentQ) throw new Error("No recorded attempt is available.");
+        const finalChoice = selectedAnswers[currentQ.id]?.text || "";
+        const submission = await quizService.submitAttempt(sessionId, {
+          answers: questions.filter(q => selectedAnswers[q.id]).map(q => ({
+            questionId: q.questionId, option: selectedAnswers[q.id].text,
+            timeSpentSeconds: q === currentQ ? finalQTime : questionTimes[q.questionId] || 0,
+          })),
+          questionId: currentQ.questionId,
+          option: finalChoice,
+          timeSpentSeconds: finalQTime,
+          totalTimeSpentSeconds,
+          tabSwitchesCount,
+          copyAttemptsCount,
+          fullscreenExitsCount,
+          antiCheatLogs,
+        });
+        const recordedScore = submission.data.score;
+        if (typeof window !== "undefined") {
           try {
             localStorage.setItem(
               "qc_last_attempt",
               JSON.stringify({
-                sessionId: activeSessionId,
+                sessionId,
                 quizId: quizId || "",
-                score,
+                score: recordedScore,
                 total: questions.length,
                 totalTimeSpentSeconds,
               })
@@ -531,10 +523,15 @@ function ActiveQuizPlatformContent() {
           }
         }
         router.push(
-          `/results?quizId=${quizId || ""}&sessionId=${activeSessionId || ""}&score=${score}&total=${questions.length}${
+          `/results?quizId=${quizId || ""}&sessionId=${sessionId}&score=${recordedScore}&total=${questions.length}${
             isAutoSubmit ? "&expired=true" : ""
           }`
         );
+      } catch (err) {
+        hasAutoSubmittedRef.current = false;
+        setSubmitError(err instanceof Error ? err.message : "Could not save your attempt.");
+      } finally {
+        setIsSubmitting(false);
       }
     },
     [
@@ -550,18 +547,17 @@ function ActiveQuizPlatformContent() {
       copyAttemptsCount,
       fullscreenExitsCount,
       antiCheatLogs,
-      score,
-      questions.length,
+      questions,
       router,
     ]
   );
 
   // Auto-submit effect when time expires
   useEffect(() => {
-    if (isTimeExpired && !hasAutoSubmittedRef.current && !isSubmitting && questions.length > 0) {
+    if (isTimeExpired && !submitError && !hasAutoSubmittedRef.current && !isSubmitting && questions.length > 0) {
       submitQuizAttempt(true);
     }
-  }, [isTimeExpired, isSubmitting, questions.length, submitQuizAttempt]);
+  }, [isTimeExpired, submitError, isSubmitting, questions.length, submitQuizAttempt]);
 
   const handleSelectAnswer = async (key: string, optionText: string, isCorrect: boolean) => {
     // If timer expired or currently submitting, completely prevent answering!
@@ -840,6 +836,9 @@ function ActiveQuizPlatformContent() {
           <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-lowest/80 backdrop-blur-2xl p-5 sm:p-8 shadow-2xl transition-all duration-300">
             
             {/* Time Expired Notice Banner */}
+            {submitError && <div role="alert" className="mb-4 rounded-xl border border-red-400/40 p-3 text-sm">
+              {submitError} <button className="underline" disabled={isSubmitting} onClick={() => submitQuizAttempt(isTimeExpired)}>Retry submission</button>
+            </div>}
             {isTimeExpired && (
               <div className="p-3.5 rounded-xl bg-rose-500/20 border border-rose-500/50 text-rose-200 text-xs font-label-code flex items-center justify-between gap-3 animate-pulse mb-4">
                 <div className="flex items-center gap-2">

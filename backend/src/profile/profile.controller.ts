@@ -80,10 +80,15 @@ export class ProfileController {
   }
 
   @HttpCode(200)
+  @Post('request-email-link')
+  async requestEmailLink(@Req() req, @Body('email') email: string) {
+    return this.profileService.requestEmailLink(req.user.userId, email);
+  }
+
   @Post('link-email')
-  async linkEmail(@Req() req, @Body('email') emailToLink: string) {
+  async linkEmail(@Req() req, @Body('email') emailToLink: string, @Body('code') code: string) {
     const userId = req.user.userId;
-    return this.profileService.linkEmail(userId, emailToLink);
+    return this.profileService.linkEmail(userId, emailToLink, code);
   }
 
   @HttpCode(200)

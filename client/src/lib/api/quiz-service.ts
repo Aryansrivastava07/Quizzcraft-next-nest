@@ -187,6 +187,7 @@ export const quizService = {
       API_ROUTES.quiz.attempt(quizId),
       {
         method: "GET",
+        cache: "no-store",
       }
     );
   },
@@ -211,7 +212,7 @@ export const quizService = {
     sessionId: string,
     finalAnswer: AnswerQuizDto & { timeSpentSeconds?: number; totalTimeSpentSeconds?: number }
   ) {
-    return apiClient<{ score: number; accuracy: number; totalTimeSpentSeconds: number } | boolean>(
+    return apiClient<{ score: number; accuracy: number; totalTimeSpentSeconds: number }>(
       API_ROUTES.quiz.submitAttempt(sessionId),
       {
         method: "POST",

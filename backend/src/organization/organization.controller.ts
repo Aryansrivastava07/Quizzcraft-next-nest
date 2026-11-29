@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Query,
   Patch,
   Post,
   Req,
@@ -53,6 +54,12 @@ export class OrganizationController {
     const user = (req as any).user;
     if (!user) throw new ForbiddenException('Unauthorized');
     return this.orgService.getSuperAdminStats(user);
+  }
+
+  @Get(['super-admin/users', 'api/super-admin/users'])
+  @UseGuards(JwtAuthGuard)
+  getSuperAdminUsers(@Req() req: Request, @Query('search') search?: string, @Query('page') page?: string) {
+    return this.orgService.getSuperAdminUsers((req as any).user, search, page);
   }
 
   @Get(['super-admin/orgs', 'api/super-admin/orgs'])

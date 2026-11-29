@@ -137,6 +137,7 @@ export const API_ROUTES = {
   // File: src/organization/organization.controller.ts
   // ==========================================
   superAdmin: {
+    users: `${API_BASE_URL}/api/super-admin/users`,
     stats: `${API_BASE_URL}/api/super-admin/stats`,
     orgs: `${API_BASE_URL}/api/super-admin/orgs`,
     orgDetails: (orgId: string) => `${API_BASE_URL}/api/super-admin/orgs/${encodeURIComponent(orgId)}`,

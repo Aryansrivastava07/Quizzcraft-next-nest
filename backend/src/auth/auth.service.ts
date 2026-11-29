@@ -24,7 +24,7 @@ import {
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'crypto';
 import { Model } from 'mongoose';
-import { User } from '../schemas/user.schema';
+import { accountEmails, User } from '../schemas/user.schema';
 import { GOOGLE_STATE_TTL_MS, GoogleOAuthState, GoogleSignInContext } from '../schemas/google-oauth-state.schema';
 import { comparePassword, hashPassword } from '../common/utils/hash.util';
 import { generateToken, verifyToken } from '../common/utils/token.util';
@@ -177,7 +177,7 @@ export class AuthService implements OnModuleInit {
 
     const normalizedEmail = (dto.email || '').toLowerCase().trim();
     const existingEmail = await this.UserModel.findOne({
-      $or: [{ email: normalizedEmail }, { emails: normalizedEmail }],
+      $or: [{ email: normalizedEmail }, { confirmedEmails: normalizedEmail }],
     });
     if (existingEmail) {
       throw new ConflictException('An account with this email already exists');
@@ -191,53 +191,20 @@ export class AuthService implements OnModuleInit {
       ? Number(rawPhone.replace(/\D/g, '')) || undefined
       : dto.mobileNo || undefined;
 
-    let resolvedOrgId: string | null = null;
-    let resolvedOrgSlug: string | null = null;
-    let initialRole: 'PUBLIC_USER' | 'ORG_STD' = 'PUBLIC_USER';
-    const initialGroupIds: string[] = [];
-
-    if (dto.orgId) {
-      const orgQuery = dto.orgId.trim();
-      const org = await this.OrgModel.findOne({
-        $or: [{ orgId: orgQuery }, { slug: orgQuery.toLowerCase() }],
-      });
-      if (org) {
-        resolvedOrgId = org.orgId;
-        resolvedOrgSlug = org.slug;
-        initialRole = 'ORG_STD';
-      }
-    }
-
-    if (dto.groupCode) {
-      const codeQuery = dto.groupCode.trim().toUpperCase();
-      const group = await this.GroupModel.findOne({ code: codeQuery });
-      if (group) {
-        if (!resolvedOrgId) {
-          resolvedOrgId = group.orgId;
-          const parentOrg = await this.OrgModel.findOne({ orgId: group.orgId });
-          if (parentOrg) resolvedOrgSlug = parentOrg.slug;
-          initialRole = 'ORG_STD';
-        }
-        if (!group.isLocked && !group.requireApproval) {
-          initialGroupIds.push(group.groupId);
-        }
-      }
-    }
-
     try {
-      const OTP = Math.floor(100000 + Math.random() * 900000).toString();
+      const OTP = crypto.randomInt(100000, 1000000).toString();
+      const { orgId, groupCode, ...registration } = dto;
       const userPayload: any = {
-        ...dto,
+        ...registration,
         fullName: dto.fullName?.trim() || '',
         institution: dto.institution?.trim() || '',
         phoneNumber: rawPhone,
         email: normalizedEmail,
         emails: [normalizedEmail],
+        confirmedEmails: [normalizedEmail],
         password: hashedPassword,
-        role: initialRole,
-        orgId: resolvedOrgId,
-        orgSlug: resolvedOrgSlug,
-        groupIds: initialGroupIds,
+        pendingOrgInvite: orgId,
+        pendingGroupInvite: groupCode,
       };
 
       if (parsedMobileNo !== undefined) {
@@ -248,12 +215,6 @@ export class AuthService implements OnModuleInit {
 
       const createdUser = await this.UserModel.create(userPayload);
 
-      if (initialGroupIds.length > 0 && dto.groupCode) {
-        await this.GroupModel.updateOne(
-          { code: dto.groupCode.trim().toUpperCase() },
-          { $addToSet: { memberIds: String(createdUser._id) } },
-        );
-      }
       const hashedOTP = await hashPassword(OTP, this.getSalt());
       const cacheKey = `reg-otp-${createdUser.email}`;
       await this.redisService.set(cacheKey, hashedOTP, 1000 * 60 * 2);
@@ -276,13 +237,15 @@ export class AuthService implements OnModuleInit {
 
   async login(dto: LoginAuthDto): Promise<ServiceResponse<LoginResponseData>> {
     const normalizedEmail = (dto.email || '').toLowerCase().trim();
-    const user = await this.UserModel.findOne({
-      $or: [{ email: normalizedEmail }, { emails: normalizedEmail }],
+    let user = await this.UserModel.findOne({
+      $or: [{ email: normalizedEmail }, { confirmedEmails: normalizedEmail }],
     });
     if (!user) throw new NotFoundException('User not found');
 
     const isMatch = await comparePassword(dto.password, user.password);
     if (!isMatch) throw new UnauthorizedException();
+
+    if (!user.verified) throw new UnauthorizedException('Verify your email before signing in.');
 
     // Ensure user has emails array populated
     if (!user.emails || user.emails.length === 0) {
@@ -296,32 +259,9 @@ export class AuthService implements OnModuleInit {
       }
     }
 
-    // Auto-join organization on login if requested via invite / portal route
-    const targetOrgIdentifier = (dto.orgSlug || dto.orgId || '').toLowerCase().trim();
-    if (targetOrgIdentifier) {
-      const targetOrg = await this.OrgModel.findOne({
-        $or: [{ slug: targetOrgIdentifier }, { orgId: targetOrgIdentifier }],
-      });
-      if (targetOrg && targetOrg.status === 'ACTIVE') {
-        const memberCount = await this.UserModel.countDocuments({ orgId: targetOrg.orgId });
-        const seatsAvailable = memberCount < targetOrg.maxSeats;
-
-        let domainMatches = true;
-        if (targetOrg.allowedEmailDomain) {
-          const domain = targetOrg.allowedEmailDomain.toLowerCase().replace(/^@/, '').trim();
-          const allUserEmails = [user.email, ...(user.emails || [])].map((e) => e.toLowerCase().trim());
-          domainMatches = allUserEmails.some((e) => e.endsWith(`@${domain}`));
-        }
-
-        if (seatsAvailable && domainMatches) {
-          user.orgId = targetOrg.orgId;
-          user.orgSlug = targetOrg.slug;
-          if (!user.role || user.role === 'PUBLIC_USER') {
-            user.role = 'ORG_STD';
-          }
-          user.institution = targetOrg.name;
-        }
-      }
+    if (dto.orgSlug || dto.orgId) {
+      await this.enrollFromInvite(String(user._id), accountEmails(user), dto.orgSlug || dto.orgId);
+      user = await this.UserModel.findById(user._id).orFail();
     }
 
     const { accessToken, refreshToken, hashedRefreshToken } =
@@ -361,7 +301,7 @@ export class AuthService implements OnModuleInit {
     try {
       const user = await this.UserModel.findOne({ email: email });
       if (!user) throw new NotFoundException('User Does not exist');
-      const OTP = Math.floor(100000 + Math.random() * 900000).toString();
+      const OTP = crypto.randomInt(100000, 1000000).toString();
       const hashedOTP = await hashPassword(OTP, this.getSalt());
       const cacheKey = `reg-otp-${email}`;
       await this.redisService.set(cacheKey, hashedOTP, 1000 * 60 * 2);
@@ -424,12 +364,18 @@ export class AuthService implements OnModuleInit {
       const hashedOTP = await this.redisService.get(cacheKey);
       if (!hashedOTP)
         throw new UnauthorizedException('No OTP found for this user');
-      const user = await this.UserModel.findOne({ email });
+      let user = await this.UserModel.findOne({ email });
       if (!user) throw new NotFoundException('User not found');
       if (user.verified) throw new ConflictException('User already verified');
       const isMatch = await comparePassword(OTP, String(hashedOTP));
       if (!isMatch) throw new UnauthorizedException('Invalid OTP');
 
+      if (user.pendingOrgInvite || user.pendingGroupInvite) {
+        await this.enrollFromInvite(String(user._id), [user.email], user.pendingOrgInvite, user.pendingGroupInvite);
+        user = await this.UserModel.findById(user._id).orFail();
+        user.pendingOrgInvite = undefined;
+        user.pendingGroupInvite = undefined;
+      }
       const { accessToken, refreshToken, hashedRefreshToken } =
         await this.generateAuthTokens(String(user._id), user.email);
       user.verified = true;
@@ -460,7 +406,7 @@ export class AuthService implements OnModuleInit {
     if (!user) throw new NotFoundException('User not found');
     if (user.verified === false)
       throw new UnauthorizedException('User not verified');
-    const OTP = Math.floor(100000 + Math.random() * 900000).toString();
+    const OTP = crypto.randomInt(100000, 1000000).toString();
     const hashedOTP = await hashPassword(OTP, this.getSalt());
     const cacheKey = `pas-otp-${email}`;
     await this.redisService.set(cacheKey, hashedOTP, 1000 * 60 * 2);
@@ -478,7 +424,7 @@ export class AuthService implements OnModuleInit {
     try {
       const user = await this.UserModel.findOne({ email: email });
       if (!user) throw new NotFoundException('User Does not exist');
-      const OTP = Math.floor(100000 + Math.random() * 900000).toString();
+      const OTP = crypto.randomInt(100000, 1000000).toString();
       const hashedOTP = await hashPassword(OTP, this.getSalt());
       const cacheKey = `pas-otp-${email}`;
       await this.redisService.set(cacheKey, hashedOTP, 1000 * 60 * 2);
@@ -603,6 +549,14 @@ export class AuthService implements OnModuleInit {
     return transaction;
   }
 
+  verifyGoogleLinkSession(linkUserId: string, accessToken?: string) {
+    const secret = this.configService.get<string>('JWT_ACCESS_SECRET');
+    const payload = accessToken && secret ? verifyToken(accessToken, secret) : null;
+    if (!payload || typeof payload !== 'object' || !('userId' in payload) || payload.userId !== linkUserId) {
+      throw new UnauthorizedException('Your account session changed or expired. Sign in and start linking again.');
+    }
+  }
+
   async handleGoogleCallback(
     code: string,
     stateData: GoogleSignInContext,
@@ -632,7 +586,7 @@ export class AuthService implements OnModuleInit {
     });
 
     const payload = ticket.getPayload();
-    if (!payload || !payload.email) {
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
       throw new UnauthorizedException('Failed to retrieve verified email from Google');
     }
 
@@ -641,6 +595,7 @@ export class AuthService implements OnModuleInit {
       email: payload.email,
       name: payload.name,
       picture: payload.picture,
+      linkUserId: stateData.linkUserId,
       orgId: stateData.org,
       orgSlug: stateData.org,
       groupCode: stateData.group,
@@ -669,7 +624,7 @@ export class AuthService implements OnModuleInit {
     });
 
     const payload = ticket.getPayload();
-    if (!payload || !payload.email) {
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
       throw new UnauthorizedException('Failed to retrieve verified email from Google');
     }
 
@@ -693,86 +648,78 @@ export class AuthService implements OnModuleInit {
     };
   }
 
+  private async enrollFromInvite(userId: string, verifiedEmails: string[], orgIdentifier?: string, groupCode?: string) {
+    await this.UserModel.db.transaction(async (session) => {
+      const user = await this.UserModel.findById(userId).session(session).orFail();
+      const group = groupCode ? await this.GroupModel.findOne({
+        code: groupCode.trim().toUpperCase(), isLocked: { $ne: true }, requireApproval: { $ne: true },
+      }).session(session) : null;
+      const groupOrg = group?.accessMode === 'PUBLIC' ? null : group?.orgId;
+      const target = orgIdentifier?.trim() || groupOrg;
+      if (target) {
+        // Contending admissions update the same organization before counting seats.
+        const org = await this.OrgModel.findOneAndUpdate(
+          { $or: [{ slug: target.toLowerCase() }, { orgId: target }], status: 'ACTIVE' },
+          { $inc: { __v: 1 } }, { session, new: true },
+        );
+        if (!org || (groupOrg && org.orgId !== groupOrg)) return;
+        if (user.orgId !== org.orgId) {
+          if (user.orgId || user.role !== 'PUBLIC_USER') return;
+          const domain = org.allowedEmailDomain?.trim().toLowerCase().replace(/^@/, '');
+          if (domain && !verifiedEmails.some(email => email.endsWith(`@${domain}`))) return;
+          const members = await this.UserModel.countDocuments({ orgId: org.orgId }).session(session);
+          if (members >= org.maxSeats) return;
+          user.orgId = org.orgId;
+          user.orgSlug = org.slug;
+          user.institution = org.name;
+          user.role = 'ORG_STD';
+        }
+      }
+      if (group) {
+        await this.GroupModel.updateOne({ _id: group._id }, { $addToSet: { memberIds: userId } }, { session });
+        if (!user.groupIds.includes(group.groupId)) user.groupIds.push(group.groupId);
+      }
+      await user.save({ session });
+    });
+  }
+
   private async validateOrCreateGoogleUser(profile: {
     googleId: string;
     email: string;
     name?: string;
     picture?: string;
+    linkUserId?: string;
     orgId?: string;
     orgSlug?: string;
     groupCode?: string;
   }): Promise<{ user: User; accessToken: string; refreshToken: string }> {
     const normalizedEmail = (profile.email || '').toLowerCase().trim();
 
-    let user = await this.UserModel.findOne({
-      $or: [
-        { googleId: profile.googleId },
-        { email: normalizedEmail },
-        { emails: normalizedEmail },
-      ],
-    });
+    await this.UserModel.init();
+    let user = await this.UserModel.findOne({ googleId: profile.googleId });
+    if (profile.linkUserId) {
+      if (user && String(user._id) !== profile.linkUserId) {
+        throw new ConflictException('This Google account is already linked to another account.');
+      }
+      user = await this.UserModel.findOneAndUpdate(
+        {
+          _id: profile.linkUserId,
+          $or: [{ email: normalizedEmail }, { confirmedEmails: normalizedEmail }],
+          verified: true,
+          googleId: { $in: [null, profile.googleId] },
+        },
+        { $set: { googleId: profile.googleId } },
+        { new: true },
+      );
+      if (!user) {
+        throw new ConflictException('Choose a Google account with a verified email on this profile. An existing Google link cannot be replaced.');
+      }
+    }
 
-    if (user) {
-      // Existing user update
-      if (!user.googleId) {
-        user.googleId = profile.googleId;
+    if (!user) {
+      if (await this.UserModel.exists({ $or: [{ email: normalizedEmail }, { confirmedEmails: normalizedEmail }] })) {
+        throw new ConflictException('Sign in to your existing account first, then choose Link Google account in your profile.');
       }
-      user.verified = true;
-      if (!user.profilePicture && profile.picture) {
-        user.profilePicture = profile.picture;
-      }
-      if (!user.fullName && profile.name) {
-        user.fullName = profile.name;
-      }
-      if (!user.emails || user.emails.length === 0) {
-        user.emails = [user.email];
-      }
-      if (!user.emails.includes(normalizedEmail)) {
-        user.emails.push(normalizedEmail);
-      }
-
-      // Check organization auto-enrollment
-      const targetOrgIdentifier = (profile.orgSlug || profile.orgId || '').toLowerCase().trim();
-      if (targetOrgIdentifier && (!user.orgId || user.role === 'PUBLIC_USER')) {
-        const targetOrg = await this.OrgModel.findOne({
-          $or: [{ slug: targetOrgIdentifier }, { orgId: targetOrgIdentifier }],
-        });
-        if (targetOrg && targetOrg.status === 'ACTIVE') {
-          const memberCount = await this.UserModel.countDocuments({ orgId: targetOrg.orgId });
-          const seatsAvailable = memberCount < targetOrg.maxSeats;
-
-          let domainMatches = true;
-          if (targetOrg.allowedEmailDomain) {
-            const domain = targetOrg.allowedEmailDomain.toLowerCase().replace(/^@/, '').trim();
-            const allUserEmails = [user.email, ...(user.emails || [])].map((e) => e.toLowerCase().trim());
-            domainMatches = allUserEmails.some((e) => e.endsWith(`@${domain}`));
-          }
-
-          if (seatsAvailable && domainMatches) {
-            user.orgId = targetOrg.orgId;
-            user.orgSlug = targetOrg.slug;
-            user.role = 'ORG_STD';
-            user.institution = targetOrg.name;
-          }
-        }
-      }
-
-      // Check group auto-enrollment
-      if (profile.groupCode) {
-        const group = await this.GroupModel.findOne({ code: profile.groupCode.trim().toUpperCase() });
-        if (group && !group.isLocked && !group.requireApproval) {
-          if (!user.groupIds) user.groupIds = [];
-          if (!user.groupIds.includes(group.groupId)) {
-            user.groupIds.push(group.groupId);
-            await this.GroupModel.updateOne(
-              { code: profile.groupCode.trim().toUpperCase() },
-              { $addToSet: { memberIds: String(user._id) } },
-            );
-          }
-        }
-      }
-    } else {
-      // New user registration via Google
       let baseUsername = (profile.name || normalizedEmail.split('@')[0] || 'cadet')
         .toLowerCase()
         .replace(/[^a-z0-9]/g, '')
@@ -788,69 +735,30 @@ export class AuthService implements OnModuleInit {
         attempts++;
       }
 
-      let resolvedOrgId: string | null = null;
-      let resolvedOrgSlug: string | null = null;
-      let resolvedInstitution = '';
-      let initialRole: 'PUBLIC_USER' | 'ORG_STD' = 'PUBLIC_USER';
-      const initialGroupIds: string[] = [];
-
-      if (profile.orgId || profile.orgSlug) {
-        const orgQuery = (profile.orgSlug || profile.orgId)!.trim();
-        const org = await this.OrgModel.findOne({
-          $or: [{ orgId: orgQuery }, { slug: orgQuery.toLowerCase() }],
-        });
-        if (org && org.status === 'ACTIVE') {
-          resolvedOrgId = org.orgId;
-          resolvedOrgSlug = org.slug;
-          resolvedInstitution = org.name;
-          initialRole = 'ORG_STD';
-        }
-      }
-
-      if (profile.groupCode) {
-        const codeQuery = profile.groupCode.trim().toUpperCase();
-        const group = await this.GroupModel.findOne({ code: codeQuery });
-        if (group) {
-          if (!resolvedOrgId) {
-            resolvedOrgId = group.orgId;
-            const parentOrg = await this.OrgModel.findOne({ orgId: group.orgId });
-            if (parentOrg) {
-              resolvedOrgSlug = parentOrg.slug;
-              resolvedInstitution = parentOrg.name;
-            }
-            initialRole = 'ORG_STD';
-          }
-          if (!group.isLocked && !group.requireApproval) {
-            initialGroupIds.push(group.groupId);
-          }
-        }
-      }
-
       const randomPassword = await hashPassword(crypto.randomUUID(), this.getSalt());
 
       user = await this.UserModel.create({
         username: uniqueUsername,
         email: normalizedEmail,
         emails: [normalizedEmail],
+        confirmedEmails: [normalizedEmail],
         fullName: profile.name?.trim() || '',
         profilePicture: profile.picture || '',
         googleId: profile.googleId,
         verified: true,
         password: randomPassword,
-        role: initialRole,
-        orgId: resolvedOrgId,
-        orgSlug: resolvedOrgSlug,
-        institution: resolvedInstitution,
-        groupIds: initialGroupIds,
       });
-
-      if (initialGroupIds.length > 0 && profile.groupCode) {
-        await this.GroupModel.updateOne(
-          { code: profile.groupCode.trim().toUpperCase() },
-          { $addToSet: { memberIds: String(user._id) } },
-        );
-      }
     }
+    if (profile.orgSlug || profile.orgId || profile.groupCode) {
+      const primaryEmail = user.email;
+      const verifiedEmails = [normalizedEmail, ...(user.confirmedEmails || []).filter(email => email !== primaryEmail)];
+      await this.enrollFromInvite(String(user._id), verifiedEmails, profile.orgSlug || profile.orgId, profile.groupCode);
+      // Reload membership written by the transaction before mapping the login response.
+      user = await this.UserModel.findById(user._id).orFail();
+    }
+
+    if (!user.profilePicture && profile.picture) user.profilePicture = profile.picture;
+    if (!user.fullName && profile.name) user.fullName = profile.name;
 
     const { accessToken, refreshToken, hashedRefreshToken } =
       await this.generateAuthTokens(String(user._id), user.email);

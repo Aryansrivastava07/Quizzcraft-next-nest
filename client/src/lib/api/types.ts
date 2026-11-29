@@ -180,6 +180,7 @@ export interface AttemptSession {
 }
 
 export interface AnswerQuizDto {
+  answers?: { questionId: string; option: string; timeSpentSeconds: number }[];
   questionId: string;
   option: string;
   timeSpentSeconds?: number;
@@ -422,6 +423,7 @@ export interface Organization {
   status: "ACTIVE" | "PENDING" | "SUSPENDED";
   maxSeats: number;
   currentSeats: number;
+  memberCount?: number;
   createdAt?: string;
 }
 
@@ -444,6 +446,20 @@ export interface OrgMember {
   profilePicture?: string;
   joinedAt?: string;
   groupIds?: string[];
+}
+
+export interface AdminUserActivity {
+  userId: string;
+  username: string;
+  email: string;
+  fullName?: string;
+  role?: string;
+  organization?: string;
+  groupCount: number;
+  quizCount: number;
+  attemptCount: number;
+  recentQuizzes: { title: string; date?: string }[];
+  recentAttempts: { title: string; date?: string }[];
 }
 
 export interface SuperAdminStats {

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import UsersTable from "./UsersTable";
 import Navbar from "@/components/layout/Navbar";
 import { orgService } from "@/lib/api/org-service";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -17,7 +18,7 @@ export default function SuperAdminPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"orgs" | "quizzes">("orgs");
+  const [activeTab, setActiveTab] = useState<"orgs" | "quizzes" | "users">("orgs");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Drilldown modal state
@@ -224,14 +225,14 @@ export default function SuperAdminPage() {
               {stats?.totalAttempts ?? 0}
             </p>
             <span className="text-[11px] text-emerald-400 flex items-center gap-1 mt-1">
-              Graded Submissions
+              Attempt sessions
             </span>
           </div>
         </div>
 
         {/* View Switcher Tabs & Search Filter */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div className="inline-flex p-1 rounded-2xl bg-white/[0.04] border border-white/10">
+          <div className="inline-flex flex-wrap p-1 rounded-2xl bg-white/[0.04] border border-white/10">
             <button
               onClick={() => setActiveTab("orgs")}
               className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
@@ -242,6 +243,11 @@ export default function SuperAdminPage() {
             >
               <span className="material-symbols-outlined text-sm">apartment</span>
               <span>All Organizations ({orgs.length})</span>
+            </button>
+            <button onClick={() => { setActiveTab("users"); setSearchQuery(""); }}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 ${activeTab === "users" ? "bg-primary text-white" : "text-on-surface-variant hover:text-white"}`}>
+              <span className="material-symbols-outlined text-sm">group</span>
+              All Users ({stats?.totalUsers ?? 0})
             </button>
             <button
               onClick={() => setActiveTab("quizzes")}
@@ -264,7 +270,9 @@ export default function SuperAdminPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={activeTab === "orgs" ? "Search orgs or slugs..." : "Search quiz titles..."}
+              aria-label="Search current table"
+              maxLength={120}
+              placeholder={activeTab === "users" ? "Search users, emails, roles or orgs..." : activeTab === "orgs" ? "Search orgs or slugs..." : "Search quiz titles..."}
               className="w-full pl-9 pr-4 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-white placeholder:text-outline focus:border-primary outline-none transition-colors"
             />
           </div>
@@ -277,6 +285,8 @@ export default function SuperAdminPage() {
               progress_activity
             </span>
           </div>
+        ) : activeTab === "users" ? (
+          <UsersTable key={searchQuery} search={searchQuery} />
         ) : activeTab === "orgs" ? (
           /* TAB 1: ALL ORGANIZATIONS TABLE */
           <div className="rounded-2xl bg-[#0b0e1b]/80 border border-white/10 overflow-hidden shadow-xl">
@@ -315,7 +325,7 @@ export default function SuperAdminPage() {
                           {org.allowedEmailDomain ? `@${org.allowedEmailDomain}` : "Open Access"}
                         </td>
                         <td className="py-3.5 px-4">
-                          <span className="font-semibold text-white">{org.currentSeats}</span> /{" "}
+                          <span className="font-semibold text-white">{org.currentSeats ?? org.memberCount ?? 0}</span> /{" "}
                           <span className="text-on-surface-variant">{org.maxSeats}</span>
                         </td>
                         <td className="py-3.5 px-4">

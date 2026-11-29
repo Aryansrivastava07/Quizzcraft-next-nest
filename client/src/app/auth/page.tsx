@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import CosmicVoidCanvas from "@/components/canvas/CosmicVoidCanvas";
 import AuthFeatureCatalogue from "@/components/auth/AuthFeatureCatalogue";
+import { localRedirect } from "@/lib/auth/redirect";
 import { useAuth } from "@/lib/auth/auth-context";
 import { authService } from "@/lib/api/auth-service";
 import { formatApiError } from "@/lib/api/client";
@@ -16,7 +17,7 @@ function AuthContent() {
   const searchParams = useSearchParams();
   const urlOrg = searchParams.get("orgid") || searchParams.get("org") || "";
   const urlGroup = searchParams.get("group") || searchParams.get("groupcode") || searchParams.get("code") || "";
-  const redirectUrl = searchParams.get("redirect") || (urlOrg ? `/${encodeURIComponent(urlOrg)}` : "/profile");
+  const redirectUrl = localRedirect(searchParams.get("redirect"), urlOrg ? `/${encodeURIComponent(urlOrg)}` : "/profile");
   const urlMode = searchParams.get("mode");
   const urlEmail = searchParams.get("email");
   const urlError = searchParams.get("error");
@@ -26,7 +27,7 @@ function AuthContent() {
   // If redirected with an OAuth error, show it immediately
   useEffect(() => {
     if (urlError) {
-      setAuthError(decodeURIComponent(urlError));
+      setAuthError(urlError);
     }
   }, [urlError]);
 

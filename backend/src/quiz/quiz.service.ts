@@ -11,7 +11,7 @@ import {
 import { randomUUID } from 'crypto';
 import { Model } from 'mongoose';
 import { Quiz } from '../schemas/quiz.schema';
-import { User } from '../schemas/user.schema';
+import { accountEmails, User } from '../schemas/user.schema';
 import {
   answerQuizDto,
   attemptQuizDto,
@@ -226,13 +226,11 @@ export class QuizService implements OnModuleInit {
 
       // Check if user has an email matching required organization domain
       const user = await this.UserModel.findOne({
-        $or: [{ email: normalizedUserEmail }, { emails: normalizedUserEmail }],
+        $or: [{ email: normalizedUserEmail }, { confirmedEmails: normalizedUserEmail }],
       }).lean();
 
       const allUserEmails = user
-        ? Array.isArray(user.emails) && user.emails.length > 0
-          ? user.emails
-          : [user.email]
+        ? accountEmails(user)
         : [normalizedUserEmail];
 
       const hasMatchingDomain = allUserEmails.some(
@@ -265,7 +263,7 @@ export class QuizService implements OnModuleInit {
         };
       }
       const user = await this.UserModel.findOne({
-        $or: [{ email: normalizedUserEmail }, { emails: normalizedUserEmail }],
+        $or: [{ email: normalizedUserEmail }, { confirmedEmails: normalizedUserEmail }],
       }).lean();
       if (!user || (user.orgId !== quiz.orgId && user.role !== 'SUPER_ADMIN')) {
         return {
@@ -633,11 +631,11 @@ export class QuizService implements OnModuleInit {
     };
   }
 
-  async createAttempt(dto: attemptQuizDto, userId: string) {
+  async createAttempt(dto: attemptQuizDto, userId: string, userEmail?: string) {
     const quiz = await this.QuizModel.findOne({ quizId: dto.quizId });
     if (!quiz) throw new NotFoundException('No Quiz found for this Id');
 
-    const isOwner = quiz.ownerId && String(quiz.ownerId) === String(userId);
+    const isOwner = quiz.ownerId ? String(quiz.ownerId) === userId : Boolean(userEmail && quiz.ownerEmail === userEmail);
     const now = new Date();
 
     // Check if undeployed or draft
@@ -744,7 +742,7 @@ export class QuizService implements OnModuleInit {
     }
 
     await this.AttemptsModel.updateOne(
-      { sessionId },
+      { sessionId, userId, isActive: true },
       {
         Responses: updatedResponses,
         lastUpdateAt: new Date().toISOString(),
@@ -769,7 +767,10 @@ export class QuizService implements OnModuleInit {
       throw new UnauthorizedException('User not Authorized');
     }
 
-    const updatedResponses = [...session.Responses];
+    const answers = new Map((dto.answers || []).map(answer => [answer.questionId, {
+      questionId: answer.questionId, chosenOption: [answer.option], timeSpentSeconds: answer.timeSpentSeconds,
+    }]));
+    const updatedResponses = dto.answers ? [...answers.values()] : [...session.Responses];
     if (dto.questionId) {
       const existingIndex = updatedResponses.findIndex(
         (response) => response.questionId === dto.questionId,
@@ -849,10 +850,10 @@ export class QuizService implements OnModuleInit {
       updatePayload.antiCheatLogs = dto.antiCheatLogs;
     }
 
-    await this.AttemptsModel.updateOne(
-      { sessionId },
-      updatePayload,
-    );
+    const saved = await this.AttemptsModel.findOneAndUpdate(
+      { sessionId, userId, isActive: true }, { $set: { ...updatePayload, submittedAt: new Date() } }, { new: true },
+    ) || await this.AttemptsModel.findOne({ sessionId, userId, submittedAt: { $ne: null } });
+    if (!saved) throw new BadRequestException('This attempt has expired. Start a new attempt.');
 
     const userAttempts = await this.AttemptsModel.find({
       userId,
@@ -869,9 +870,9 @@ export class QuizService implements OnModuleInit {
     return {
       message: 'Quiz Submitted',
       data: {
-        score,
-        accuracy,
-        totalTimeSpentSeconds,
+        score: saved.score,
+        accuracy: saved.accuracy,
+        totalTimeSpentSeconds: saved.totalTimeSpentSeconds,
       },
     };
   }
@@ -1171,7 +1172,7 @@ export class QuizService implements OnModuleInit {
     let organizationDomain = dto.organizationDomain ? dto.organizationDomain.toLowerCase().trim() : null;
 
     if (accessMode === 'ORGANIZATION') {
-      const allUserEmails = Array.isArray(user.emails) && user.emails.length > 0 ? user.emails : [user.email];
+      const allUserEmails = accountEmails(user);
       const publicDomains = [
         'gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com',
         'protonmail.com', 'aol.com', 'zoho.com', 'mail.com', 'yandex.com', 'gmx.com'

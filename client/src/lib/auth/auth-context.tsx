@@ -20,7 +20,7 @@ interface AuthContextType {
   register: (dto: RegisterAuthDto) => Promise<{ message: string }>;
   verifyRegisterOTP: (dto: { email: string; OTP: string }) => Promise<void>;
   logout: () => Promise<void>;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<UserMe | null>;
   clearError: () => void;
 }
 
@@ -42,6 +42,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (response?.data?.user) {
         setUser(response.data.user);
         setError(null);
+        return response.data.user;
       } else {
         setUser(null);
       }
@@ -54,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoading(false);
     }
+    return null;
   }, []);
 
   // Initial check on mount + listen to token refresh / expiry events

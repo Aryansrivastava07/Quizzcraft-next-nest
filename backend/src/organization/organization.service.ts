@@ -9,8 +9,9 @@ import {
 } from '@nestjs/common';
 import { Model } from 'mongoose';
 import { Organization } from '../schemas/organization.schema';
-import { User } from '../schemas/user.schema';
+import { accountEmails, User } from '../schemas/user.schema';
 import { Quiz } from '../schemas/quiz.schema';
+import { Attempts } from '../schemas/attempts.schema';
 import { Group } from '../schemas/group.schema';
 import { RegisterOrganizationDto, UpdateMemberRoleDto } from './dto/organization.dto';
 import { hashPassword } from '../common/utils/hash.util';
@@ -29,6 +30,8 @@ export class OrganizationService {
     private readonly quizModel: Model<Quiz>,
     @Inject('GROUP_MODEL')
     private readonly groupModel: Model<Group>,
+    @Inject('ATTEMPTS_MODEL')
+    private readonly attemptModel: Model<Attempts>,
     private readonly configService: ConfigService,
   ) {}
 
@@ -48,7 +51,7 @@ export class OrganizationService {
 
     const adminEmail = dto.adminEmail.toLowerCase().trim();
     const existingEmail = await this.userModel.findOne({
-      $or: [{ email: adminEmail }, { emails: adminEmail }],
+      $or: [{ email: adminEmail }, { confirmedEmails: adminEmail }],
     });
     if (existingEmail) {
       throw new ConflictException('An account with this admin email already exists');
@@ -68,6 +71,7 @@ export class OrganizationService {
       username: adminUsername,
       email: adminEmail,
       emails: [adminEmail],
+      confirmedEmails: [adminEmail],
       password: hashedPassword,
       fullName: (dto.adminFullName?.trim() || adminUsername),
       institution: dto.name.trim(),
@@ -145,14 +149,15 @@ export class OrganizationService {
   async getSuperAdminStats(userPayload: any): Promise<ServiceResponse<any>> {
     await this.verifySuperAdmin(userPayload);
 
-    const [totalOrgs, totalUsers, totalQuizzes, activeLiveRooms] = await Promise.all([
+    const [totalOrgs, totalUsers, totalQuizzes, activeLiveRooms, totalAttempts] = await Promise.all([
       this.orgModel.countDocuments(),
       this.userModel.countDocuments(),
       this.quizModel.countDocuments(),
       this.quizModel.countDocuments({ status: 'LIVE' }),
+      this.attemptModel.countDocuments(),
     ]);
 
-    const orgUsers = await this.userModel.countDocuments({ role: { $ne: 'PUBLIC_USER' } });
+    const orgUsers = await this.userModel.countDocuments({ orgId: { $nin: [null, ''], $exists: true } });
     const publicUsers = totalUsers - orgUsers;
 
     return {
@@ -160,12 +165,70 @@ export class OrganizationService {
       data: {
         totalOrgs,
         totalUsers,
+        totalAttempts,
+        totalOrgUsers: orgUsers,
+        totalPublicUsers: publicUsers,
         orgUsers,
         publicUsers,
         totalQuizzes,
         activeLiveRooms,
       },
     };
+  }
+
+  async getSuperAdminUsers(userPayload: unknown, search = '', page = '1') {
+    await this.verifySuperAdmin(userPayload);
+    const pageSize = 25;
+    const pageNumber = Number(page);
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || pageNumber > 1000000 ||
+        typeof search !== 'string' || search.length > 120) {
+      throw new BadRequestException('Invalid user search or page.');
+    }
+    const pattern = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const filter = pattern ? { $or: ['username', 'fullName', 'email', 'orgSlug', 'role'].map(field => ({
+      [field]: { $regex: pattern, $options: 'i' },
+    })) } : {};
+    const [users, total] = await Promise.all([
+      this.userModel.aggregate([
+        { $match: filter }, { $sort: { _id: -1 } }, { $skip: (pageNumber - 1) * pageSize }, { $limit: pageSize },
+        { $project: { userId: { $toString: '$_id' }, username: 1, fullName: 1, email: 1, role: 1, orgSlug: 1,
+          orgId: 1, groupCount: { $size: { $ifNull: ['$groupIds', []] } } } },
+        { $lookup: {
+          from: this.quizModel.collection.name, let: { id: '$userId', email: '$email' },
+          pipeline: [
+            { $match: { $expr: { $or: [
+              { $eq: ['$ownerId', '$$id'] },
+              { $and: [{ $eq: [{ $ifNull: ['$ownerId', ''] }, ''] }, { $eq: ['$ownerEmail', '$$email'] }] },
+            ] } } },
+            { $facet: { count: [{ $count: 'n' }], recent: [
+              { $sort: { createdAt: -1, _id: -1 } }, { $limit: 5 }, { $project: { _id: 0, title: 1, date: '$createdAt' } },
+            ] } },
+          ], as: 'quizzes',
+        } },
+        { $lookup: {
+          from: this.attemptModel.collection.name, let: { id: '$userId', email: '$email' },
+          pipeline: [
+            { $match: { $expr: { $in: ['$userId', ['$$id', '$$email']] } } },
+            { $facet: { count: [{ $count: 'n' }], recent: [
+              { $addFields: { date: { $convert: { input: '$lastUpdateAt', to: 'date', onError: '$createdAt', onNull: '$createdAt' } } } },
+              { $sort: { date: -1, _id: -1 } }, { $limit: 5 },
+              { $lookup: { from: this.quizModel.collection.name, localField: 'quizId', foreignField: 'quizId',
+                pipeline: [{ $project: { title: 1 } }, { $limit: 1 }], as: 'quiz' } },
+              { $project: { _id: 0, title: { $ifNull: [{ $first: '$quiz.title' }, '$quizId'] }, date: 1 } },
+            ] } },
+          ], as: 'attempts',
+        } },
+        { $unwind: '$quizzes' }, { $unwind: '$attempts' },
+        { $project: { _id: 0, userId: 1, username: 1, fullName: 1, email: 1, role: 1,
+          organization: { $ifNull: ['$orgSlug', '$orgId'] }, groupCount: 1,
+          quizCount: { $ifNull: [{ $first: '$quizzes.count.n' }, 0] },
+          attemptCount: { $ifNull: [{ $first: '$attempts.count.n' }, 0] },
+          recentQuizzes: '$quizzes.recent', recentAttempts: '$attempts.recent',
+        } },
+      ]),
+      this.userModel.countDocuments(filter),
+    ]);
+    return { message: 'User activity retrieved', data: { users, total, pageSize } };
   }
 
   async getSuperAdminOrgs(userPayload: any): Promise<ServiceResponse<any>> {
@@ -229,10 +292,7 @@ export class OrganizationService {
     const totalMembers = members.length;
     const totalQuizzes = quizzes.length;
     const totalGroups = groups.length;
-    const totalAttempts = quizzes.reduce(
-      (sum: number, q: any) => sum + (q.stats?.peopleAttempted || 0),
-      0,
-    );
+    const totalAttempts = await this.attemptModel.countDocuments({ quizId: { $in: quizzes.map(q => q.quizId) } });
 
     return {
       message: 'Organization details retrieved',
@@ -422,83 +482,89 @@ export class OrganizationService {
   }
 
   async joinOrganization(slugOrId: string, userPayload: any): Promise<ServiceResponse<any>> {
-    const user = await this.userModel.findById(userPayload.userId);
-    if (!user) throw new NotFoundException('User not found');
+    return this.userModel.db.transaction(async (session) => {
+      const user = await this.userModel.findById(userPayload.userId).session(session);
+      if (!user) throw new NotFoundException('User not found');
 
-    const cleanIdentifier = slugOrId.toLowerCase().trim();
-    const org = await this.orgModel.findOne({
-      $or: [{ slug: cleanIdentifier }, { orgId: cleanIdentifier }],
-    });
-    if (!org) {
-      throw new NotFoundException('Organization not found');
-    }
+      const cleanIdentifier = slugOrId.toLowerCase().trim();
+      const org = await this.orgModel.findOneAndUpdate({
+        $or: [{ slug: cleanIdentifier }, { orgId: cleanIdentifier }],
+      }, { $inc: { __v: 1 } }, { new: true, session });
+      if (!org) {
+        throw new NotFoundException('Organization not found');
+      }
 
-    if (org.status !== 'ACTIVE') {
-      throw new ForbiddenException('This organization is currently inactive or suspended.');
-    }
+      if (org.status !== 'ACTIVE') {
+        throw new ForbiddenException('This organization is currently inactive or suspended.');
+      }
 
-    if (user.orgId === org.orgId) {
+      if (user.orgId === org.orgId) {
+        return {
+          message: 'You are already enrolled in this organization',
+          data: {
+            organization: org,
+            user: {
+              userId: String(user._id),
+              username: user.username,
+              email: user.email,
+              role: user.role,
+              orgId: user.orgId,
+              orgSlug: user.orgSlug,
+            },
+          },
+        };
+      }
+
+      if (user.orgId || user.role !== 'PUBLIC_USER' || !user.verified) {
+        throw new ForbiddenException('Organization admission requires a verified public account.');
+      }
+
+      // 1. Check max seats limitation set by org admin
+      const memberCount = await this.userModel.countDocuments({ orgId: org.orgId }).session(session);
+      if (memberCount >= org.maxSeats) {
+        throw new ForbiddenException(
+          `This organization has reached its maximum seat capacity of ${org.maxSeats} members.`,
+        );
+      }
+
+      // 2. Check allowed email domain limitation set by org admin
+      if (org.allowedEmailDomain) {
+        const allowedDomain = org.allowedEmailDomain.toLowerCase().replace(/^@/, '').trim();
+        const userEmails = accountEmails(user).map((e) => e.toLowerCase().trim());
+        const hasValidDomain = userEmails.some((e) => e.endsWith(`@${allowedDomain}`));
+
+        if (!hasValidDomain) {
+          throw new ForbiddenException(
+            `This organization requires an authorized institutional email ending with "@${allowedDomain}". Your primary account email is "${user.email}". Please link your institutional email in Profile settings to enroll.`,
+          );
+        }
+      }
+
+      // Enroll user into organization
+      user.orgId = org.orgId;
+      user.orgSlug = org.slug;
+      if (!user.role || user.role === 'PUBLIC_USER') {
+        user.role = 'ORG_STD';
+      }
+      user.institution = org.name;
+      await user.save({ session });
+
       return {
-        message: 'You are already enrolled in this organization',
+        message: `Successfully joined ${org.name}!`,
         data: {
           organization: org,
           user: {
             userId: String(user._id),
             username: user.username,
             email: user.email,
+            fullName: user.fullName,
             role: user.role,
             orgId: user.orgId,
             orgSlug: user.orgSlug,
           },
         },
       };
-    }
-
-    // 1. Check max seats limitation set by org admin
-    const memberCount = await this.userModel.countDocuments({ orgId: org.orgId });
-    if (memberCount >= org.maxSeats) {
-      throw new ForbiddenException(
-        `This organization has reached its maximum seat capacity of ${org.maxSeats} members.`,
-      );
-    }
-
-    // 2. Check allowed email domain limitation set by org admin
-    if (org.allowedEmailDomain) {
-      const allowedDomain = org.allowedEmailDomain.toLowerCase().replace(/^@/, '').trim();
-      const userEmails = [user.email, ...(user.emails || [])].map((e) => e.toLowerCase().trim());
-      const hasValidDomain = userEmails.some((e) => e.endsWith(`@${allowedDomain}`));
-
-      if (!hasValidDomain) {
-        throw new ForbiddenException(
-          `This organization requires an authorized institutional email ending with "@${allowedDomain}". Your primary account email is "${user.email}". Please link your institutional email in Profile settings to enroll.`,
-        );
-      }
-    }
-
-    // Enroll user into organization
-    user.orgId = org.orgId;
-    user.orgSlug = org.slug;
-    if (!user.role || user.role === 'PUBLIC_USER') {
-      user.role = 'ORG_STD';
-    }
-    user.institution = org.name;
-    await user.save();
-
-    return {
-      message: `Successfully joined ${org.name}!`,
-      data: {
-        organization: org,
-        user: {
-          userId: String(user._id),
-          username: user.username,
-          email: user.email,
-          fullName: user.fullName,
-          role: user.role,
-          orgId: user.orgId,
-          orgSlug: user.orgSlug,
-        },
-      },
-    };
+    });
   }
 
   async getOrgMembersBySlug(slug: string, userPayload: any): Promise<ServiceResponse<any>> {

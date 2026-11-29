@@ -60,6 +60,10 @@ export const authService = {
   /**
    * Login or signup using Google ID token or One-Tap credential
    */
+  async startGoogleLink() {
+    return apiClient<{ authUrl: string }>(`${API_ROUTES.auth.google}/link`, { method: "POST", body: "{}" });
+  },
+
   async loginWithGoogle(data: {
     credential?: string;
     idToken?: string;

@@ -1,3 +1,4 @@
+/// <reference types="jest" />
 import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
