@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
+import { LogIn, Menu, X } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/auth-context";
 import { notificationService } from "@/lib/api/notification-service";
@@ -9,6 +11,7 @@ import { orgService } from "@/lib/api/org-service";
 import { NotificationItem } from "@/lib/api/types";
 
 interface NavbarProps {
+  prefetch?: boolean;
   activeChapter?: string;
 }
 
@@ -24,6 +27,7 @@ const PUBLIC_ROOT_SEGMENTS = new Set([
   "",
   "api",
   "arena",
+  "blog",
   "auth",
   "create",
   "create-quiz",
@@ -43,7 +47,7 @@ const PUBLIC_ROOT_SEGMENTS = new Set([
   "super-admin",
 ]);
 
-export default function Navbar({ activeChapter }: NavbarProps) {
+export default function Navbar({ activeChapter, prefetch }: NavbarProps) {
   const router = useRouter();
   const { user, logout } = useAuth();
   const isLoggedIn = !!user;
@@ -218,6 +222,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
     : [];
 
   const publicLinks: NavLinkItem[] = [
+    { href: "/blog", label: "Blog", icon: "article", isActive: pathname?.startsWith("/blog") ?? false },
     {
       href: "/#how-it-works",
       label: "How It Works",
@@ -305,7 +310,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
           {/* Left: Company / Org Logo */}
           <div className="flex items-center">
             {isInOrgWorkspace && effectiveOrgSlug ? (
-              <Link
+              <Link prefetch={prefetch}
                 href={`/${effectiveOrgSlug}`}
                 className="flex items-center gap-2 sm:gap-2.5 group"
                 title={`${displayOrgName} Workspace`}
@@ -336,15 +341,15 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                 </div>
               </Link>
             ) : (
-              <Link href="/" className="flex items-center gap-2.5 group">
+              <Link prefetch={prefetch} href="/" className="flex items-center gap-2.5 group">
                 <div className="w-8 h-8 rounded-xl overflow-hidden border border-white/15 flex items-center justify-center shadow-md shadow-primary-container/20 group-hover:scale-105 group-hover:border-primary/50 transition-all duration-300 bg-surface-container-high shrink-0">
-                  <img
+                  <Image width={32} height={32}
                     src="/images/logo-icon.png"
                     alt="QuizzCraft Logo"
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <span className="text-headline-sm font-headline-sm tracking-tight text-white font-extrabold text-base sm:text-lg">
+                <span className="max-[359px]:sr-only text-headline-sm font-headline-sm tracking-tight text-white font-extrabold text-base sm:text-lg">
                   QuizzCraft<span className="text-tertiary">.app</span>
                 </span>
               </Link>
@@ -352,9 +357,9 @@ export default function Navbar({ activeChapter }: NavbarProps) {
           </div>
 
           {/* Center Links */}
-          <div className="hidden md:flex items-center gap-1 font-headline-sm text-xs">
+          <div className="hidden xl:flex items-center gap-1 font-headline-sm text-xs">
             {currentNavLinks.map((link) => (
-              <Link
+              <Link prefetch={prefetch}
                 key={link.label}
                 href={link.href}
                 className={`px-3.5 py-1.5 rounded-full transition-all flex items-center gap-1.5 ${
@@ -378,7 +383,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
 
             {/* Prominent Org Workspace Tab when in Public Workspace */}
             {user?.orgSlug && !isInOrgWorkspace && (
-              <Link
+              <Link prefetch={prefetch}
                 href={`/${user.orgSlug}`}
                 className="ml-1.5 px-3.5 py-1.5 rounded-full bg-primary/20 hover:bg-primary/30 text-white font-bold border border-primary/50 shadow-md shadow-primary/20 hover:scale-[1.03] transition-all flex items-center gap-1.5 text-xs"
                 title={`Enter ${user?.institution || user.orgSlug.toUpperCase()} Workspace`}
@@ -391,7 +396,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
 
             {/* Public Workspace Tab when in Org Workspace */}
             {isInOrgWorkspace && (
-              <Link
+              <Link prefetch={prefetch}
                 href="/"
                 className="ml-1.5 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-white/90 hover:text-white font-medium border border-white/20 shadow-sm hover:scale-[1.03] transition-all flex items-center gap-1.5 text-xs"
                 title="Switch to Public Workspace"
@@ -571,7 +576,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
 
                         {/* Super Admin Dashboard Link */}
                         {(user?.role === "SUPER_ADMIN" || user?.isSuperAdmin) && (
-                          <Link
+                          <Link prefetch={prefetch}
                             href="/super-admin"
                             onClick={() => setProfileMenuOpen(false)}
                             className="flex items-center gap-2 px-3 py-2 rounded-xl text-amber-400 hover:text-white hover:bg-amber-500/10 transition-colors font-semibold"
@@ -585,7 +590,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
 
                         {/* Org Dashboard Link */}
                         {effectiveOrgSlug && (user?.role === "ORG_ADMIN" || user?.role === "SUPER_ADMIN" || user?.isSuperAdmin) && (
-                          <Link
+                          <Link prefetch={prefetch}
                             href={`/${effectiveOrgSlug}/dashboard`}
                             onClick={() => setProfileMenuOpen(false)}
                             className="flex items-center gap-2 px-3 py-2 rounded-xl text-primary hover:text-white hover:bg-primary/10 transition-colors font-semibold"
@@ -597,7 +602,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
 
                         {/* Workspace Switcher */}
                         {isInOrgWorkspace ? (
-                          <Link
+                          <Link prefetch={prefetch}
                             href="/"
                             onClick={() => setProfileMenuOpen(false)}
                             className="flex items-center gap-2 px-3 py-2 rounded-xl text-secondary hover:text-white hover:bg-secondary/10 transition-colors font-medium"
@@ -607,7 +612,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                           </Link>
                         ) : (
                           user?.orgSlug && (
-                            <Link
+                            <Link prefetch={prefetch}
                               href={`/${user.orgSlug}`}
                               onClick={() => setProfileMenuOpen(false)}
                               className="flex items-center gap-2 px-3 py-2 rounded-xl text-secondary hover:text-white hover:bg-secondary/10 transition-colors font-medium"
@@ -619,7 +624,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                         )}
 
                         {/* Cohorts & Groups */}
-                        <Link
+                        <Link prefetch={prefetch}
                           href={isInOrgWorkspace && effectiveOrgSlug ? `/${effectiveOrgSlug}/groups` : "/groups"}
                           onClick={() => setProfileMenuOpen(false)}
                           className="flex items-center gap-2 px-3 py-2 rounded-xl text-tertiary hover:text-white hover:bg-tertiary/10 transition-colors font-medium"
@@ -630,7 +635,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
 
                         {/* Org Quizzes (when in Org Workspace) */}
                         {isInOrgWorkspace && effectiveOrgSlug && (
-                          <Link
+                          <Link prefetch={prefetch}
                             href={`/${effectiveOrgSlug}/quizzes`}
                             onClick={() => setProfileMenuOpen(false)}
                             className="flex items-center gap-2 px-3 py-2 rounded-xl text-on-surface hover:text-white hover:bg-white/10 transition-colors"
@@ -643,7 +648,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                         )}
 
                         {/* Live Arena */}
-                        <Link
+                        <Link prefetch={prefetch}
                           href={isInOrgWorkspace && effectiveOrgSlug ? `/${effectiveOrgSlug}/arena` : "/join"}
                           onClick={() => setProfileMenuOpen(false)}
                           className="flex items-center gap-2 px-3 py-2 rounded-xl text-on-surface hover:text-white hover:bg-white/10 transition-colors"
@@ -655,7 +660,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                         </Link>
 
                         {/* Profile & Settings */}
-                        <Link
+                        <Link prefetch={prefetch}
                           href="/profile"
                           onClick={() => setProfileMenuOpen(false)}
                           className="flex items-center gap-2 px-3 py-2 rounded-xl text-on-surface hover:text-white hover:bg-white/10 transition-colors"
@@ -667,7 +672,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                         </Link>
 
                         {/* My Quizzes */}
-                        <Link
+                        <Link prefetch={prefetch}
                           href="/profile?tab=my-quizzes"
                           onClick={() => setProfileMenuOpen(false)}
                           className="flex items-center gap-2 px-3 py-2 rounded-xl text-on-surface hover:text-white hover:bg-white/10 transition-colors"
@@ -701,12 +706,12 @@ export default function Navbar({ activeChapter }: NavbarProps) {
             ) : (
               /* Login / Signup Tab */
               <div className="flex items-center gap-2">
-                <Link
+                <Link prefetch={prefetch}
                   href="/auth"
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary-container text-white text-xs font-semibold hover:bg-primary-container/90 border border-white/15 shadow-sm active:scale-95 transition-all"
                 >
-                  <span className="material-symbols-outlined text-sm">login</span>
-                  <span>Log In / Sign Up</span>
+                  <LogIn size={15} aria-hidden="true" />
+                  <span className="whitespace-nowrap">Log In<span className="hidden sm:inline"> / Sign Up</span></span>
                 </Link>
               </div>
             )}
@@ -714,22 +719,21 @@ export default function Navbar({ activeChapter }: NavbarProps) {
             {/* Mobile Menu Toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-1.5 rounded-full border border-outline-variant/60 text-on-surface-variant hover:text-white transition-colors ml-1"
+              className="xl:hidden p-1.5 rounded-full border border-outline-variant/60 text-on-surface-variant hover:text-white transition-colors ml-1"
               aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
             >
-              <span className="material-symbols-outlined text-xl">
-                {mobileMenuOpen ? "close" : "menu"}
-              </span>
+              {mobileMenuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
             </button>
           </div>
         </nav>
 
         {/* Mobile Navigation Dropdown */}
         {mobileMenuOpen && (
-          <div className="md:hidden mt-2 p-3 rounded-2xl glass-kage border border-white/10 shadow-2xl backdrop-blur-2xl flex flex-col gap-1.5 animate-fadeIn">
+          <div className="xl:hidden mt-2 p-3 rounded-2xl glass-kage border border-white/10 shadow-2xl backdrop-blur-2xl flex flex-col gap-1.5 animate-fadeIn">
             {/* Prominent Org Workspace Banner on Mobile */}
             {user?.orgSlug && !isInOrgWorkspace && (
-              <Link
+              <Link prefetch={prefetch}
                 href={`/${user.orgSlug}`}
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-white font-bold text-sm transition-all mb-1 shadow-md"
@@ -744,7 +748,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
 
             {/* Public Workspace Banner on Mobile */}
             {isInOrgWorkspace && (
-              <Link
+              <Link prefetch={prefetch}
                 href="/"
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white font-bold text-sm transition-all mb-1 shadow-md"
@@ -758,7 +762,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
             )}
 
             {currentNavLinks.map((link) => (
-              <Link
+              <Link prefetch={prefetch}
                 key={link.label}
                 href={link.href}
                 onClick={() => setMobileMenuOpen(false)}
@@ -801,7 +805,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
               </div>
 
               {(user?.role === "SUPER_ADMIN" || user?.isSuperAdmin) && (
-                <Link
+                <Link prefetch={prefetch}
                   href="/super-admin"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-amber-400 hover:text-white hover:bg-amber-500/10 transition-colors"
@@ -812,7 +816,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
               )}
 
               {effectiveOrgSlug && (user?.role === "ORG_ADMIN" || user?.role === "SUPER_ADMIN" || user?.isSuperAdmin) && (
-                <Link
+                <Link prefetch={prefetch}
                   href={`/${effectiveOrgSlug}/dashboard`}
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-primary hover:text-white hover:bg-primary/10 transition-colors"
@@ -823,7 +827,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
               )}
 
               {isInOrgWorkspace ? (
-                <Link
+                <Link prefetch={prefetch}
                   href="/"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-secondary hover:text-white hover:bg-secondary/10 transition-colors font-medium"
@@ -833,7 +837,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                 </Link>
               ) : (
                 user?.orgSlug && (
-                  <Link
+                  <Link prefetch={prefetch}
                     href={`/${user.orgSlug}`}
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-secondary hover:text-white hover:bg-secondary/10 transition-colors font-medium"
@@ -844,7 +848,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                 )
               )}
 
-              <Link
+              <Link prefetch={prefetch}
                 href={isInOrgWorkspace && effectiveOrgSlug ? `/${effectiveOrgSlug}/groups` : "/groups"}
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-tertiary hover:text-white hover:bg-white/10 transition-colors font-medium"
@@ -854,7 +858,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
               </Link>
 
               {isInOrgWorkspace && effectiveOrgSlug ? (
-                <Link
+                <Link prefetch={prefetch}
                   href={`/${effectiveOrgSlug}/arena`}
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-on-surface hover:text-white hover:bg-white/10 transition-colors"
@@ -863,7 +867,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                   <span>Live Arena</span>
                 </Link>
               ) : (
-                <Link
+                <Link prefetch={prefetch}
                   href="/join"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-on-surface hover:text-white hover:bg-white/10 transition-colors"
@@ -873,7 +877,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                 </Link>
               )}
 
-              <Link
+              <Link prefetch={prefetch}
                 href="/profile"
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-on-surface hover:text-white hover:bg-white/10 transition-colors"
@@ -884,7 +888,7 @@ export default function Navbar({ activeChapter }: NavbarProps) {
                 <span>Profile / Account</span>
               </Link>
 
-              <Link
+              <Link prefetch={prefetch}
                 href="/profile?tab=my-quizzes"
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center gap-2.5 px-4 py-2 rounded-xl text-sm font-headline-sm text-on-surface hover:text-white hover:bg-white/10 transition-colors"

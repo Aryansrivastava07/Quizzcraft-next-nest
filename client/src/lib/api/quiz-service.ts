@@ -377,6 +377,7 @@ export const quizService = {
     const qs = query.toString();
     return apiClient<PublicQuizzesResponse>(API_ROUTES.quiz.public(qs ? qs : undefined), {
       method: "GET",
+      cache: "no-store",
     });
   },
 

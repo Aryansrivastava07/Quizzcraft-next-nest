@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { AuthModule } from './auth/auth.module';
 import { DbModule } from './db/db.module';
+import { BlogModule } from './blog/blog.module';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerMiddleware } from './common/middleware/logger.middleware';
 import { MailModule } from './mail/mail.module';
@@ -19,6 +20,7 @@ import { NotificationModule } from './notification/notification.module';
   imports: [
     AuthModule,
     DbModule,
+    BlogModule,
     ConfigModule.forRoot({
       isGlobal: true,
     }),
@@ -34,7 +36,6 @@ import { NotificationModule } from './notification/notification.module';
     NotificationModule,
   ],
 })
-
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(LoggerMiddleware).forRoutes('*');

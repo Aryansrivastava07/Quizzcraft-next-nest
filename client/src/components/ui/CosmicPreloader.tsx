@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 
 // In-memory session flag: runs full preloader on initial website load or hard refresh,
 // while keeping internal client-side SPA route navigations instant.
@@ -13,6 +13,12 @@ const CRITICAL_IMAGES = [
 ];
 
 export default function CosmicPreloader() {
+  const pathname = usePathname();
+  if (pathname === "/blog" || pathname?.startsWith("/blog/")) return null;
+  return <QuizPreloader />;
+}
+
+function QuizPreloader() {
   const router = useRouter();
 
   const [isVisible, setIsVisible] = useState(() => !hasPreloadedThisSession);

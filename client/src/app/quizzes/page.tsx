@@ -47,7 +47,19 @@ export default function PublicQuizzesPage() {
   }, []);
 
   useEffect(() => {
-    fetchQuizzes();
+    void fetchQuizzes();
+    const refresh = () => {
+      if (document.visibilityState === "visible") void fetchQuizzes();
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", restore);
+    };
   }, [fetchQuizzes]);
 
   // Copy PIN helper
@@ -409,7 +421,7 @@ export default function PublicQuizzesPage() {
                       <div className="grid grid-cols-2 gap-2 bg-surface-container/50 border border-white/5 rounded-xl p-3 mb-5 text-xs text-on-surface-variant">
                         <div className="flex items-center gap-2">
                           <span className="material-symbols-outlined text-sm text-tertiary">group</span>
-                          <span><strong className="text-white">{quiz.attemptsCount}</strong> Attempts</span>
+                          <span title="Sessions started on this arena, including the creator?s attempts and retries"><strong className="text-white">{quiz.attemptsCount}</strong> {quiz.attemptsCount === 1 ? "Attempt" : "Attempts"}</span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="material-symbols-outlined text-sm text-primary">timer</span>

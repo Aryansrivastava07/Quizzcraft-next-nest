@@ -1025,7 +1025,7 @@ function CreateQuizContent() {
                 What is your mission for this quiz?
               </h2>
               <p className="text-on-surface-variant font-body-md text-xs sm:text-sm line-clamp-1">
-                "{createdQuizPayload.title}" • {createdQuizPayload.questions?.length || questionCount} Questions
+                &quot;{createdQuizPayload.title}&quot; • {createdQuizPayload.questions?.length || questionCount} Questions
               </p>
             </div>
 

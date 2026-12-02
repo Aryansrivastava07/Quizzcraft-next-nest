@@ -13,6 +13,7 @@ export const metadata: Metadata = {
 };
 
 import { AuthProvider } from "@/lib/auth/auth-context";
+import RouteLoadingBoundary from "@/components/ui/RouteLoadingBoundary";
 import CosmicPreloader from "@/components/ui/CosmicPreloader";
 
 export default function RootLayout({

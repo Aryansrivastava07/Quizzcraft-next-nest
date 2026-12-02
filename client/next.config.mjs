@@ -8,6 +8,7 @@ const nextConfig = {
   reactStrictMode: true,
   async rewrites() {
     return [
+      { source: '/api/blog/:path*', destination: `${backendUrl}/api/blog/:path*` },
       {
         source: '/auth/:path*',
         destination: `${backendUrl}/auth/:path*`,

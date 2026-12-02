@@ -148,7 +148,7 @@ export default function CopyQuizModal({
             <div>
               <h4 className="text-base font-bold text-white">Quiz Copied Successfully!</h4>
               <p className="text-xs text-on-surface-variant mt-1">
-                Your new copy <strong className="text-white">"{copiedQuiz.title}"</strong> is ready in the{" "}
+                Your new copy <strong className="text-white">&quot;{copiedQuiz.title}&quot;</strong> is ready in the{" "}
                 <strong className="text-primary">{targetWorkspace}</strong> workspace.
               </p>
             </div>

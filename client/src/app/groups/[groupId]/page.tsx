@@ -782,7 +782,7 @@ export default function GroupWorkspacePage() {
                     <div className="flex items-center gap-2 truncate">
                       <HelpCircle className="w-4 h-4 text-violet-400 flex-shrink-0" />
                       <span className="font-semibold text-white">Referencing Question:</span>
-                      <span className="truncate italic">"{questionContext.questionSnippet}"</span>
+                      <span className="truncate italic">&quot;{questionContext.questionSnippet}&quot;</span>
                     </div>
                     <button
                       onClick={() => setQuestionContext(null)}
@@ -867,7 +867,7 @@ export default function GroupWorkspacePage() {
                                     <span>Clarification on Question</span>
                                   </div>
                                   <p className="italic mt-0.5 line-clamp-2">
-                                    "{msg.questionContext.questionSnippet}"
+                                    &quot;{msg.questionContext.questionSnippet}&quot;
                                   </p>
                                 </div>
                               )}
@@ -938,7 +938,7 @@ export default function GroupWorkspacePage() {
                                     <span>Question Reference</span>
                                   </div>
                                   <p className="italic mt-0.5 line-clamp-2">
-                                    "{msg.questionContext.questionSnippet}"
+                                    &quot;{msg.questionContext.questionSnippet}&quot;
                                   </p>
                                 </div>
                               )}
