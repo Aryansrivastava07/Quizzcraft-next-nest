@@ -10,6 +10,7 @@ import ProtectedRoute from "@/components/auth/ProtectedRoute";
 import { quizService } from "@/lib/api/quiz-service";
 import { AttemptResultData } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/auth-context";
+import { trackClarityEvent } from "@/components/analytics/ClarityAnalytics";
 
 function formatDuration(seconds: number): string {
   if (!seconds || seconds <= 0) return "0s";
@@ -71,6 +72,7 @@ function QuizResultsContent() {
   const [filterReview, setFilterReview] = useState<"all" | "correct" | "incorrect">("all");
   const [showShareModal, setShowShareModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedPinOnly, setCopiedPinOnly] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -408,14 +410,21 @@ function QuizResultsContent() {
                 </a>
               </div>
 
-              <div className="flex items-center gap-2 font-label-code">
+              <div className="flex flex-wrap items-center gap-2 font-label-code">
                 <button
                   type="button"
-                  onClick={() => setShowShareModal(true)}
-                  className="px-3.5 py-1.5 rounded-xl bg-surface-container hover:bg-surface-bright text-white text-xs font-medium flex items-center gap-1.5 border border-white/10 transition-colors cursor-pointer"
+                  onClick={() => {
+                    trackClarityEvent("challenge_friend_modal_opened", {
+                      hasPin: String(Boolean(quiz.pin)),
+                    });
+                    setShowShareModal(true);
+                  }}
+                  className="px-4 py-1.5 rounded-xl bg-tertiary/15 hover:bg-tertiary hover:text-surface-container-lowest text-tertiary text-xs font-bold flex items-center gap-1.5 border border-tertiary/50 transition-all cursor-pointer shadow-sm"
                 >
-                  <span className="material-symbols-outlined text-sm">share</span>
-                  <span>Share Score</span>
+                  <span className="material-symbols-outlined text-sm">group_add</span>
+                  <span>
+                    {quiz.pin ? `Challenge a Friend (PIN: ${quiz.pin})` : "Challenge a Friend"}
+                  </span>
                 </button>
                 <Link
                   href={quiz.pin ? `/join?pin=${quiz.pin}` : `/quiz?quizId=${quiz.quizId}`}
@@ -934,47 +943,98 @@ function QuizResultsContent() {
 
       </main>
 
-      {/* Share Score Modal */}
-      {showShareModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="bg-surface-container-low border border-primary/40 rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
-            <span className="material-symbols-outlined text-4xl text-primary">emoji_events</span>
-            <h3 className="font-headline-sm text-base text-on-surface font-bold">
-              Share Your Assessment Score
-            </h3>
-            <p className="text-xs text-on-surface-variant">
-              Rank #{attempt.rank} • {attempt.score}/{attempt.totalQuestions} Correct ({attempt.accuracy}%) on &ldquo;{quiz.title}&rdquo;
-            </p>
-            <div className="p-3 rounded-lg bg-surface-container-high text-xs font-label-code text-primary break-all">
-              {typeof window !== "undefined"
-                ? `${window.location.origin}/quiz?quizId=${quiz.quizId}`
-                : quiz.title}
+      {/* Challenge a Friend / Share Score Modal */}
+      {showShareModal && (() => {
+        const origin = typeof window !== "undefined" ? window.location.origin : "https://quizzcraft.app";
+        const challengeUrl = quiz.pin
+          ? `${origin}/join?pin=${quiz.pin}`
+          : `${origin}/quiz?quizId=${quiz.quizId}`;
+        const shareMessage = quiz.pin
+          ? `I just scored ${attempt.accuracy}% (${attempt.score}/${attempt.totalQuestions}) on "${quiz.title}"! Think you can beat my score on QuizzCraft? Join with PIN ${quiz.pin}: ${challengeUrl}`
+          : `I just scored ${attempt.accuracy}% (${attempt.score}/${attempt.totalQuestions}) on "${quiz.title}"! Try beating my score: ${challengeUrl}`;
+        const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+            <div className="bg-surface-container-low border border-tertiary/40 rounded-3xl p-6 max-w-md w-full text-center space-y-4 shadow-2xl">
+              <span className="material-symbols-outlined text-4xl text-tertiary">group_add</span>
+              <div>
+                <h3 className="font-headline-sm text-lg text-on-surface font-bold">
+                  Challenge Friends on Leaderboard
+                </h3>
+                <p className="text-xs text-on-surface-variant mt-1">
+                  Your Score: <strong className="text-white">{attempt.score}/{attempt.totalQuestions} ({attempt.accuracy}%)</strong> on &ldquo;{quiz.title}&rdquo;
+                </p>
+              </div>
+
+              {quiz.pin && (
+                <div className="p-3.5 rounded-2xl bg-surface-container-high border border-tertiary/30 flex items-center justify-between gap-3">
+                  <div className="text-left">
+                    <span className="block text-[10px] font-label-code uppercase text-on-surface-variant">
+                      6-Digit Room PIN
+                    </span>
+                    <span className="font-mono text-2xl font-extrabold tracking-widest text-tertiary">
+                      {quiz.pin}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (typeof window !== "undefined" && quiz.pin) {
+                        navigator.clipboard.writeText(quiz.pin);
+                        trackClarityEvent("pin_challenge_copied", { type: "pin_only" });
+                        setCopiedPinOnly(true);
+                        setTimeout(() => setCopiedPinOnly(false), 2000);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-tertiary/15 hover:bg-tertiary/25 border border-tertiary/40 text-tertiary text-xs font-label-code font-bold cursor-pointer transition-colors"
+                  >
+                    {copiedPinOnly ? "PIN Copied!" : "Copy PIN"}
+                  </button>
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-surface-container-high/70 border border-white/10 text-left text-[11px] font-label-code text-on-surface-variant leading-relaxed break-words">
+                {shareMessage}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== "undefined") {
+                      navigator.clipboard.writeText(shareMessage);
+                      trackClarityEvent("pin_challenge_copied", { type: "invite_message" });
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2500);
+                    }
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl bg-primary-container hover:bg-primary-container/90 text-white font-headline-sm text-xs font-semibold shadow-sm border border-white/10 active:scale-95 transition-all cursor-pointer"
+                >
+                  {copiedLink ? "Invite Copied!" : "Copy Challenge Invite"}
+                </button>
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackClarityEvent("pin_challenge_whatsapp")}
+                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-headline-sm text-xs font-semibold shadow-sm active:scale-95 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span>Send on WhatsApp</span>
+                </a>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowShareModal(false)}
+                className="w-full py-1.5 text-on-surface-variant hover:text-on-surface text-xs font-label-code cursor-pointer"
+              >
+                Close
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== "undefined") {
-                  navigator.clipboard.writeText(
-                    `${window.location.origin}/quiz?quizId=${quiz.quizId}`
-                  );
-                  setCopiedLink(true);
-                  setTimeout(() => setCopiedLink(false), 2500);
-                }
-              }}
-              className="w-full py-2.5 rounded-xl bg-primary-container hover:bg-primary-container/90 text-white font-headline-sm text-xs font-semibold shadow-sm border border-white/10 active:scale-95 transition-all cursor-pointer"
-            >
-              {copiedLink ? "Link Copied to Clipboard!" : "Copy Quiz Link"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowShareModal(false)}
-              className="w-full py-1.5 text-on-surface-variant hover:text-on-surface text-xs font-label-code cursor-pointer"
-            >
-              Close
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Footer */}
       <footer className="w-full bg-surface-container-lowest/80 backdrop-blur-md border-t border-outline-variant/20 py-6 px-6 relative z-10 text-xs font-label-code text-on-surface-variant">

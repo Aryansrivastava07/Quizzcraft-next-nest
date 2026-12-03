@@ -7,8 +7,10 @@ export default function Footer({ prefetch }: { prefetch?: boolean } = {}) {
     { label: "Create Quiz", href: "/create" },
     { label: "Review & Editor", href: "/editor" },
     { label: "Deploy Hub", href: "/deploy" },
-    { label: "Live Arena", href: "/join" },
+    { label: "Live Arena (PIN)", href: "/join" },
     { label: "Explore Arenas", href: "/quizzes" },
+    { label: "Pricing & Limits", href: "/pricing" },
+    { label: "For Institutions", href: "/institutions" },
     { label: "Leaderboard", href: "/results" },
     { label: "Sign In", href: "/auth" },
   ];

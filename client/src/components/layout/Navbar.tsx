@@ -40,6 +40,7 @@ const PUBLIC_ROOT_SEGMENTS = new Set([
   "join",
   "not-found",
   "org",
+  "pricing",
   "profile",
   "quiz",
   "quizzes",
@@ -222,12 +223,21 @@ export default function Navbar({ activeChapter, prefetch }: NavbarProps) {
     : [];
 
   const publicLinks: NavLinkItem[] = [
-    { href: "/blog", label: "Blog", icon: "article", isActive: pathname?.startsWith("/blog") ?? false },
     {
-      href: "/#how-it-works",
-      label: "How It Works",
-      icon: "lightbulb",
-      isActive: activeChapter === "how-it-works",
+      href: "/join",
+      label: "Join by PIN",
+      icon: "pin",
+      isActive: pathname === "/join" || pathname === "/join/create",
+    },
+    {
+      href: "/create",
+      label: "Create Quiz",
+      icon: "add_circle",
+      isActive:
+        pathname === "/create" ||
+        pathname === "/create-quiz" ||
+        pathname === "/editor" ||
+        pathname === "/deploy",
     },
     {
       href: "/quizzes",
@@ -245,21 +255,12 @@ export default function Navbar({ activeChapter, prefetch }: NavbarProps) {
       isActive: pathname === "/groups" || (Boolean(pathname?.startsWith("/groups/")) && !isInOrgWorkspace),
     },
     {
-      href: "/create",
-      label: "Create Quiz",
-      icon: "add_circle",
-      isActive:
-        pathname === "/create" ||
-        pathname === "/create-quiz" ||
-        pathname === "/editor" ||
-        pathname === "/deploy",
+      href: "/pricing",
+      label: "Pricing",
+      icon: "sell",
+      isActive: pathname === "/pricing",
     },
-    {
-      href: "/join",
-      label: "Live Arena",
-      icon: "swords",
-      isActive: pathname === "/join" || pathname === "/join/create",
-    },
+    { href: "/blog", label: "Blog", icon: "article", isActive: pathname?.startsWith("/blog") ?? false },
   ];
 
   const currentNavLinks = isInOrgWorkspace ? orgLinks : publicLinks;

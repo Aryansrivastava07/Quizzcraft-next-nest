@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -31,6 +33,8 @@ import { checkIsCorrect, deriveTopic } from '../common/utils/quiz.util';
 
 @Injectable()
 export class QuizService implements OnModuleInit {
+  private readonly guestPreviewRateMap = new Map<string, number[]>();
+
   constructor(
     @Inject('USER_MODEL') private UserModel: Model<User>,
     @Inject('QUIZ_MODEL') private QuizModel: Model<Quiz>,
@@ -173,6 +177,107 @@ export class QuizService implements OnModuleInit {
     } catch (error: any) {
       throw new Error(`Failed to generate quiz: ${error}`);
     }
+  }
+
+  /**
+   * Zero-signup guest preview generator: allows prospective students to upload
+   * 1 PDF/document or paste notes on the landing page and play 5 questions immediately.
+   * Rate-limited per IP to prevent anonymous quota abuse.
+   */
+  async generatePreviewQuiz(
+    dto: generateQuizDto,
+    clientIp: string,
+  ): Promise<ServiceResponse<{ preview: any }>> {
+    const ipKey = clientIp || 'unknown';
+    const now = Date.now();
+    const windowMs = 60 * 60 * 1000; // 1 hour
+    const maxRequestsPerWindow = 6;
+
+    const recent = (this.guestPreviewRateMap.get(ipKey) || []).filter(
+      (ts) => now - ts < windowMs,
+    );
+    if (recent.length >= maxRequestsPerWindow) {
+      throw new HttpException(
+        'Free guest preview limit reached (6 previews per hour). Sign up free to generate unlimited full-length quizzes!',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    recent.push(now);
+    this.guestPreviewRateMap.set(ipKey, recent);
+
+    const fileNames: string[] = [
+      ...(dto.pdfs?.map((f) => f.originalname) || []),
+    ];
+    let promptText = dto.prompt?.trim() || '';
+
+    if (!promptText) {
+      if (fileNames.length > 0) {
+        promptText = `Extract key formulas, concepts, and exam-relevant facts from "${fileNames.join(', ')}" to build 5 focused practice questions.`;
+      } else {
+        throw new BadRequestException(
+          'Please upload a PDF/document or paste your study notes or topic.',
+        );
+      }
+    }
+
+    const previewDto: generateQuizDto = {
+      ...dto,
+      prompt: promptText,
+      questionCount: 5,
+      difficulty: dto.difficulty || 'Intermediate',
+      quizType: dto.quizType || 'Multiple Choice',
+      pdfs: (dto.pdfs || []).slice(0, 1),
+      images: [],
+      videos: [],
+    };
+
+    const generatedQuiz: IAiGeneratedQuizResponse =
+      await this.ai.generateQuiz(previewDto);
+
+    const coverImage = await resolveQuizRelatedImage(
+      generatedQuiz.quiz.title,
+      promptText,
+    );
+
+    const questions = (generatedQuiz.quiz.questions || [])
+      .slice(0, 5)
+      .map((question, idx) => {
+        const rawLevel = String(
+          (question as any).level ||
+            (idx % 3 === 0 ? 'EASY' : idx % 3 === 1 ? 'MEDIUM' : 'HARD'),
+        ).toUpperCase();
+        const level =
+          rawLevel === 'EASY' ? 'EASY' : rawLevel === 'HARD' ? 'HARD' : 'MEDIUM';
+        const xp =
+          Number((question as any).xp) ||
+          (level === 'EASY' ? 100 : level === 'HARD' ? 300 : 200);
+        return {
+          ...question,
+          questionId: randomUUID(),
+          answer: String(question.answer),
+          level,
+          xp,
+          explanation: question.explanation || '',
+          reference: question.reference || {
+            type: 'VERIFIED_CDN',
+            caption: `Exhibit ${(idx + 1).toString().padStart(2, '0')}`,
+            mediaUrl: coverImage,
+          },
+        };
+      });
+
+    return {
+      message: 'Preview quiz generated',
+      data: {
+        preview: {
+          title: generatedQuiz.quiz.title,
+          topic: deriveTopic(generatedQuiz.quiz.title, questions),
+          coverImage,
+          questions,
+          isPreview: true,
+        },
+      },
+    };
   }
 
   async getQuizByPin(
