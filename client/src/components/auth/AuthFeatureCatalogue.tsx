@@ -579,7 +579,7 @@ function CohortsIllustration() {
           Pinned Thread
         </text>
         <text x="8" y="36" fill="#e2e8f0" fontSize="6">
-          "Review Superposition for Exam 2"
+          &quot;Review Superposition for Exam 2&quot;
         </text>
       </g>
 

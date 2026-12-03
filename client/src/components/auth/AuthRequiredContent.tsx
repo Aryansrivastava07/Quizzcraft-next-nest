@@ -22,6 +22,13 @@ interface RouteAuthConfig {
 }
 
 const ROUTE_AUTH_CONFIGS: Record<string, RouteAuthConfig> = {
+  "/join/create": {
+    badge: "LIVE ARENA",
+    title: "Sign in to host a live arena",
+    description: "Create questions, set the live room duration, and share the PIN with your players.",
+    icon: "sensors",
+    actionText: "Sign In to Host",
+  },
   "/create": {
     badge: "CREATOR STUDIO",
     title: "Login to Create a Quiz",

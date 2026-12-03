@@ -129,15 +129,6 @@ function OrgDashboardContent({
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              onClick={handleCopyInviteLink}
-              className="px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-white text-xs font-medium transition-all flex items-center gap-2 cursor-pointer shadow-sm"
-            >
-              <span className="material-symbols-outlined text-sm text-tertiary">
-                {copiedLink ? "check" : "link"}
-              </span>
-              <span>{copiedLink ? "Link Copied!" : "Copy Onboarding Link"}</span>
-            </button>
 
             <Link
               href={`/${orgSlug}/groups`}
@@ -224,7 +215,7 @@ function OrgDashboardContent({
               className="mt-3 w-full py-1.5 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-medium text-white flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span className="material-symbols-outlined text-sm">content_copy</span>
-              <span>Copy Direct Invite Link</span>
+              <span>{copiedLink ? "Link Copied!" : "Copy Invite Link"}</span>
             </button>
           </div>
         </div>

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import CosmicCanvas from "@/components/canvas/CosmicCanvas";
+import ArenaNavigation from "@/components/arena/ArenaNavigation";
 import Navbar from "@/components/layout/Navbar";
 import AuthFooter from "@/components/layout/AuthFooter";
 import ParallaxReveal from "@/components/ui/ParallaxReveal";
@@ -101,10 +102,13 @@ function JoinQuizContent() {
   }, [searchParams, router]);
 
   // Fetch quiz brief as soon as 6-digit PIN is entered
+  const briefRequest = useRef(0);
   const fetchBriefForPin = useCallback(
     async (targetPin: string) => {
+      const request = ++briefRequest.current;
       const cleanPin = targetPin.replace(/\D/g, "");
       if (cleanPin.length !== 6) {
+        setIsBriefLoading(false);
         setQuizBrief(null);
         setBriefError(null);
         setUndeployedData(null);
@@ -121,6 +125,7 @@ function JoinQuizContent() {
       try {
         const res = await quizService.getQuizByPin(cleanPin, user?.email);
 
+        if (request !== briefRequest.current) return;
         if (res?.data?.isUndeployed) {
           setUndeployedData({
             quizId: res.data.quizId,
@@ -194,13 +199,14 @@ function JoinQuizContent() {
           setBriefError(`No active arena found matching PIN ${cleanPin}`);
         }
       } catch (err: any) {
+        if (request !== briefRequest.current) return;
         console.warn("Error fetching quiz brief:", err);
         setBriefError(
           err?.message || `Invalid game PIN (${cleanPin}). No arena was found.`
         );
         setQuizBrief(null);
       } finally {
-        setIsBriefLoading(false);
+        if (request === briefRequest.current) setIsBriefLoading(false);
       }
     },
     [user?.email]
@@ -208,17 +214,8 @@ function JoinQuizContent() {
 
   // Watch pinCode and auto-fetch brief on 6 digits
   useEffect(() => {
-    const cleanPin = pinCode.replace(/\D/g, "");
-    if (cleanPin.length === 6) {
-      fetchBriefForPin(cleanPin);
-    } else {
-      setQuizBrief(null);
-      setBriefError(null);
-      setUndeployedData(null);
-      setScheduledData(null);
-      setRestrictedData(null);
-      setEndedData(null);
-    }
+    void fetchBriefForPin(pinCode);
+    return () => { briefRequest.current++; };
   }, [pinCode, fetchBriefForPin]);
 
   // Format PIN input
@@ -250,7 +247,8 @@ function JoinQuizContent() {
       return;
     }
 
-    if (quizBrief?.quiz) {
+    if (isJoining || isBriefLoading) return;
+    if (quizBrief?.quiz && quizBrief.quiz.pin?.replace(/\D/g, "") === cleanPin && !briefError) {
       setIsJoining(true);
       try {
         localStorage.setItem("qc_active_quiz", JSON.stringify(quizBrief.quiz));
@@ -258,8 +256,8 @@ function JoinQuizContent() {
         console.warn("Could not cache active quiz:", e);
       }
       router.push(`/quiz?quizId=${quizBrief.quiz.quizId}&pin=${cleanPin}`);
-    } else {
-      // Re-fetch and navigate
+    } else if (briefError) {
+      // Retry a failed PIN lookup.
       fetchBriefForPin(cleanPin);
     }
   };
@@ -396,11 +394,9 @@ function JoinQuizContent() {
       setChallengeEmail("");
       setEmailLinkCode("");
       await refreshUser();
-      setOrgLinkSuccess(`Email linked successfully! Entering quiz arena...`);
+      setOrgLinkSuccess("Email linked. Checking arena access...");
 
-      setTimeout(() => {
-        handleJoinArena();
-      }, 900);
+      await fetchBriefForPin(restrictedData.pin);
     } catch (err: any) {
       console.error("Failed to link email:", err);
       const msg =
@@ -429,6 +425,7 @@ function JoinQuizContent() {
         <div className="w-full max-w-6xl mx-auto">
           <ParallaxReveal direction="up" distance={25} delay={80} duration={700}>
             
+            <ArenaNavigation />
             {/* Page Header */}
             <div className="text-center max-w-2xl mx-auto mb-8">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface-container-high/80 border border-primary/30 text-tertiary font-headline-sm text-xs mb-3 shadow-sm">
@@ -521,15 +518,17 @@ function JoinQuizContent() {
                 )}
 
                 {/* PIN Input Form */}
-                <form onSubmit={handlePinFormSubmit} className="space-y-4">
+                <form id="arena-pin-form" onSubmit={handlePinFormSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-tertiary mb-1.5 uppercase tracking-wider font-label-code">
+                    <label htmlFor="arena-pin" className="block text-xs font-semibold text-tertiary mb-1.5 uppercase tracking-wider font-label-code">
                       6-Digit Game PIN
                     </label>
                     <div className="relative">
                       <input
                         type="text"
                         required
+                        id="arena-pin"
+                        inputMode="numeric"
                         maxLength={7}
                         value={pinCode}
                         onChange={handlePinChange}
@@ -541,7 +540,7 @@ function JoinQuizContent() {
                       </span>
                     </div>
                     <p className="text-[11px] text-on-surface-variant mt-1.5 text-center font-label-code">
-                      Intel card on the right updates instantly as PIN is set.
+                      Arena details appear when you enter all six digits.
                     </p>
                   </div>
 
@@ -564,26 +563,11 @@ function JoinQuizContent() {
                     </div>
                   )}
 
-                  {/* Primary Button */}
-                  <button
-                    type="submit"
-                    disabled={!user || isJoining || cleanPin.length !== 6 || isBriefLoading}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-primary-container hover:bg-primary-container/90 disabled:opacity-40 disabled:cursor-not-allowed text-white font-headline-sm text-xs sm:text-sm font-semibold shadow-md shadow-primary-container/25 border border-white/10 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    {isJoining ? (
-                      <>
-                        <span className="material-symbols-outlined text-base animate-spin">
-                          progress_activity
-                        </span>
-                        <span>Launching Arena Portal...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="material-symbols-outlined text-base">sports_esports</span>
-                        <span>{activeQuiz ? "Enter Quiz Arena 🚀" : "Verify & Inspect Brief"}</span>
-                      </>
-                    )}
-                  </button>
+                  {briefError && (
+                    <button type="submit" disabled={isBriefLoading} className="rounded-xl border border-outline-variant px-4 py-2 text-sm font-semibold text-primary">
+                      Retry PIN lookup
+                    </button>
+                  )}
                 </form>
 
                 {/* Additional Exploration Links */}
@@ -861,11 +845,11 @@ function JoinQuizContent() {
                     </div>
 
                     {/* Direct Launch Button on Brief Card */}
-                    {activeQuiz && !undeployedData && !restrictedData && !endedData && (
+                    {activeQuiz && !undeployedData && !restrictedData && !scheduledData && !endedData && (
                       <div className="pt-3 border-t border-white/10">
                         <button
-                          type="button"
-                          onClick={handleJoinArena}
+                          type="submit"
+                          form="arena-pin-form"
                           disabled={isJoining || !user}
                           className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-primary to-primary-container hover:from-primary/90 hover:to-primary-container/90 text-white font-headline-sm text-sm font-bold shadow-lg shadow-primary/25 border border-white/15 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
                         >
@@ -878,7 +862,7 @@ function JoinQuizContent() {
                             </>
                           ) : (
                             <>
-                              <span>Join &amp; Launch Arena Now</span>
+                              <span>Enter Quiz Arena</span>
                               <span className="material-symbols-outlined text-base">
                                 arrow_forward
                               </span>

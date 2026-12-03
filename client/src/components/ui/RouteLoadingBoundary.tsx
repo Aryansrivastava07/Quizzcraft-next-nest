@@ -1,6 +1,20 @@
-import React from "react";
+"use client";
 
-export default function RootLoading() {
+import React, { Suspense } from "react";
+import { usePathname } from "next/navigation";
+
+// Resolve blog content before sending headers so missing articles receive HTTP 404.
+export default function RouteLoadingBoundary({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  if (pathname === "/blog" || pathname?.startsWith("/blog/")) return children;
+  return <Suspense fallback={<RootLoading />}>{children}</Suspense>;
+}
+
+function RootLoading() {
   return (
     <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#05070f]/75 backdrop-blur-md select-none pointer-events-none transition-opacity duration-300">
       <div className="relative flex flex-col items-center text-center">

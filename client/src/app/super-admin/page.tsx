@@ -6,7 +6,7 @@ import UsersTable from "./UsersTable";
 import Navbar from "@/components/layout/Navbar";
 import { orgService } from "@/lib/api/org-service";
 import { useAuth } from "@/lib/auth/auth-context";
-import { Organization, Quiz, OrgMember, SuperAdminStats } from "@/lib/api/types";
+import { Organization, Quiz, OrgMember, SuperAdminQuizRow, SuperAdminStats } from "@/lib/api/types";
 import { formatApiError } from "@/lib/api/client";
 
 export default function SuperAdminPage() {
@@ -14,7 +14,7 @@ export default function SuperAdminPage() {
 
   const [stats, setStats] = useState<SuperAdminStats | null>(null);
   const [orgs, setOrgs] = useState<Organization[]>([]);
-  const [quizzes, setQuizzes] = useState<Quiz[]>([]);
+  const [quizzes, setQuizzes] = useState<SuperAdminQuizRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -406,14 +406,14 @@ export default function SuperAdminPage() {
                             </span>
                           )}
                         </td>
-                        <td className="py-3.5 px-4">{quiz.questions?.length ?? 0} items</td>
+                        <td className="py-3.5 px-4">{quiz.questionsCount}</td>
                         <td className="py-3.5 px-4">
                           <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-white/[0.04]">
                             {quiz.deploymentType || "ANYTIME"}
                           </span>
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-white">
-                          {quiz.stats?.peopleAttempted ?? 0}
+                          {quiz.attemptsCount}
                         </td>
                         <td className="py-3.5 px-4 text-on-surface-variant">
                           {quiz.createdAt ? new Date(quiz.createdAt).toLocaleDateString() : "—"}

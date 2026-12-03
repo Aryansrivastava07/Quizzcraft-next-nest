@@ -63,6 +63,39 @@ export const quizService = {
   },
 
   /**
+   * Zero-signup guest preview generator (max 1 PDF up to 15MB or study notes, 5 questions)
+   */
+  async generatePreviewQuiz(params: {
+    prompt?: string;
+    pdf?: File;
+    difficulty?: string;
+  }) {
+    const formData = new FormData();
+    if (params.prompt?.trim()) {
+      formData.append("prompt", params.prompt.trim());
+    }
+    if (params.difficulty) {
+      formData.append("difficulty", params.difficulty);
+    }
+    if (params.pdf) {
+      formData.append("pdfs", params.pdf);
+    }
+
+    return apiClient<{
+      preview: {
+        title: string;
+        topic: string;
+        coverImage?: string;
+        questions: Quiz["questions"];
+        isPreview: boolean;
+      };
+    }>(API_ROUTES.quiz.previewGenerate, {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  /**
    * Fetch quiz details and full question set by quizId
    * @param quizId The unique UUID of the quiz
    */
@@ -377,6 +410,7 @@ export const quizService = {
     const qs = query.toString();
     return apiClient<PublicQuizzesResponse>(API_ROUTES.quiz.public(qs ? qs : undefined), {
       method: "GET",
+      cache: "no-store",
     });
   },
 

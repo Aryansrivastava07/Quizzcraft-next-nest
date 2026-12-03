@@ -546,7 +546,7 @@ function OrgCreateQuizContent({
             </div>
             <h3 className="text-lg font-bold text-white">Quiz Generated Successfully!</h3>
             <p className="text-xs text-on-surface-variant mt-1.5 leading-relaxed">
-              Your assessment <strong>"{createdQuizPayload.title}"</strong> ({createdQuizPayload.questions?.length || questionCount} questions)
+              Your assessment <strong>&quot;{createdQuizPayload.title}&quot;</strong> ({createdQuizPayload.questions?.length || questionCount} questions)
               has been generated with multi-source visual anchors.
             </p>
 

@@ -19,6 +19,11 @@ import { ConfigService } from '@nestjs/config';
 import { generateToken } from '../common/utils/token.util';
 import { ServiceResponse } from '../common/interfaces/service-response.interface';
 
+type AdminQuizSummary = Pick<Quiz,
+  'quizId' | 'title' | 'ownerEmail' | 'status' | 'accessMode' |
+  'deploymentType' | 'orgId' | 'groupId' | 'isPractice'
+> & { createdAt?: Date; questionsCount: number };
+
 @Injectable()
 export class OrganizationService {
   constructor(
@@ -311,15 +316,29 @@ export class OrganizationService {
     };
   }
 
-  async getSuperAdminQuizzes(userPayload: any): Promise<ServiceResponse<any>> {
+  async getSuperAdminQuizzes(userPayload: { userId: string }): Promise<ServiceResponse<{ quizzes: (AdminQuizSummary & { attemptsCount: number })[] }>> {
     await this.verifySuperAdmin(userPayload);
 
-    const quizzes = await this.quizModel
-      .find()
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .select('quizId title ownerEmail status accessMode deploymentType orgId groupId isPractice createdAt')
-      .lean();
+    const rows = await this.quizModel.aggregate<AdminQuizSummary>([
+      { $sort: { createdAt: -1 } },
+      { $limit: 100 },
+      {
+        $project: {
+          quizId: 1, title: 1, ownerEmail: 1, status: 1, accessMode: 1,
+          deploymentType: 1, orgId: 1, groupId: 1, isPractice: 1, createdAt: 1,
+          questionsCount: { $size: { $ifNull: ['$questions', []] } },
+        },
+      },
+    ]);
+    const sessions = await this.attemptModel.aggregate<{ _id: string; count: number }>([
+      { $match: { quizId: { $in: rows.map(row => row.quizId) } } },
+      { $group: { _id: '$quizId', count: { $sum: 1 } } },
+    ]);
+    const attemptsByQuiz = new Map(sessions.map(row => [row._id, row.count]));
+    const quizzes = rows.map(row => ({
+      ...row,
+      attemptsCount: attemptsByQuiz.get(row.quizId) ?? 0,
+    }));
 
     return {
       message: 'Global quizzes overview retrieved',

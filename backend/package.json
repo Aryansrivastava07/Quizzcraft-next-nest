@@ -6,6 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
+    "migrate:blog": "node --env-file-if-exists=.env -r ts-node/register src/blog/migrate.ts",
     "build": "nest build",
     "postbuild": "node -e \"require('fs').writeFileSync('dist/main.js', 'require(\\\"./src/main.js\\\");')\"",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",

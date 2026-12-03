@@ -72,6 +72,36 @@ export class QuizController {
     return this.quizService.generateQuiz({ ...dto, ...files }, { ownerId, ownerEmail });
   }
 
+  @HttpCode(200)
+  @Post('preview-generate')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [{ name: 'pdfs', maxCount: 1 }],
+      {
+        limits: {
+          fileSize: 15 * 1024 * 1024, // 15MB limit for anonymous homepage demo
+        },
+      },
+    ),
+  )
+  async generatePreviewQuiz(
+    @Request() req,
+    @Body() dto: generateQuizDto,
+    @UploadedFiles()
+    files: {
+      pdfs?: Express.Multer.File[];
+    },
+  ) {
+    const clientIp =
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+      req.ip ||
+      'unknown';
+    return this.quizService.generatePreviewQuiz(
+      { ...dto, pdfs: files?.pdfs ?? [] },
+      clientIp,
+    );
+  }
+
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')

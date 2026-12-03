@@ -48,7 +48,7 @@ export default function ParallaxReveal({
   variant = "space",
   depth = -130,
   pitch = 8.5,
-  scale = 0.90,
+  scale = 0.9,
   blur = 6,
   perspective = 1200,
   ambientFloat = false,
@@ -57,11 +57,9 @@ export default function ParallaxReveal({
   const [isVisible, setIsVisible] = useState(false);
   const [isSettled, setIsSettled] = useState(false);
   const [scrollYOffset, setScrollYOffset] = useState(0);
-  const [scrollPitch, setScrollPitch] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const elementRef = useRef<HTMLDivElement | null>(null);
 
-  // Check for prefers-reduced-motion accessibility setting
   useEffect(() => {
     if (typeof window === "undefined") return;
     const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -72,7 +70,6 @@ export default function ParallaxReveal({
     return () => mediaQuery.removeEventListener("change", handler);
   }, []);
 
-  // Viewport intersection observer & initial paint trigger
   useEffect(() => {
     const el = elementRef.current;
     if (!el) return;
@@ -84,14 +81,11 @@ export default function ParallaxReveal({
 
     const rect = el.getBoundingClientRect();
 
-    // If already scrolled past above current viewport, show immediately without transition
     if (rect.bottom < 0) {
       setIsVisible(true);
       return;
     }
 
-    // If inside initial viewport on mount (e.g. Hero section), schedule trigger so the initial
-    // unrevealed frame is painted first, enabling a smooth cinematic entrance on load
     if (rect.top < window.innerHeight * 0.85 && rect.bottom > 0) {
       const timer = setTimeout(() => {
         setIsVisible(true);
@@ -99,7 +93,6 @@ export default function ParallaxReveal({
       return () => clearTimeout(timer);
     }
 
-    // For elements further down the page, trigger as they enter viewport
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
@@ -120,17 +113,16 @@ export default function ParallaxReveal({
     };
   }, [threshold]);
 
-  // Once revealed, wait for transition to finish before allowing ambient zero-g float
+  // Once reveal finishes, mark settled so Chromium flattens 3D hit-testing cleanly while preserving ambient float
   useEffect(() => {
-    if (isVisible && ambientFloat) {
+    if (isVisible) {
       const timer = setTimeout(() => {
         setIsSettled(true);
       }, delay + duration + 50);
       return () => clearTimeout(timer);
     }
-  }, [isVisible, ambientFloat, delay, duration]);
+  }, [isVisible, delay, duration]);
 
-  // Subtle continuous scroll parallax & micro-pitch
   useEffect(() => {
     if (!parallaxSpeed || prefersReducedMotion) return;
 
@@ -144,10 +136,6 @@ export default function ParallaxReveal({
             const elementCenter = rect.top + rect.height / 2;
             const diff = (elementCenter - viewportCenter) * parallaxSpeed;
             setScrollYOffset(diff);
-
-            // Subtle continuous micro-pitch along X-axis (±2.5deg max)
-            const pitchDiff = ((elementCenter - viewportCenter) / window.innerHeight) * 2.8;
-            setScrollPitch(Math.max(-2.5, Math.min(2.5, pitchDiff)));
           }
           ticking = false;
         });
@@ -161,7 +149,6 @@ export default function ParallaxReveal({
     return () => window.removeEventListener("scroll", handleScroll);
   }, [parallaxSpeed, prefersReducedMotion]);
 
-  // Initial transform state (in deep space)
   const getInitialTransform = () => {
     if (prefersReducedMotion) return "none";
 
@@ -185,7 +172,6 @@ export default function ParallaxReveal({
       return "none";
     }
 
-    // Space-depth emergence: recessed in Z-space, scaled down, pitched along horizon, with translation
     switch (direction) {
       case "up":
         return `translate3d(0, ${distance}px, ${depth}px) scale(${scale}) rotateX(${pitch}deg)`;
@@ -201,30 +187,25 @@ export default function ParallaxReveal({
     }
   };
 
-  // Revealed transform state (docked in viewport focus, responsive to scroll parallax)
   const getRevealedTransform = () => {
     if (prefersReducedMotion) return "none";
-
-    if (variant === "space") {
-      return `translate3d(0, ${scrollYOffset.toFixed(1)}px, 0px) scale(1) rotateX(${scrollPitch.toFixed(2)}deg)`;
-    }
 
     return parallaxSpeed
       ? `translate3d(0, ${scrollYOffset.toFixed(1)}px, 0)`
       : "translate3d(0, 0, 0)";
   };
 
+  const keep3D = !prefersReducedMotion && !isSettled && variant === "space";
+
   return (
     <div
       ref={elementRef}
       className={`relative ${className}`}
       style={{
-        perspective: prefersReducedMotion ? undefined : `${perspective}px`,
-        perspectiveOrigin: "50% 50%",
-        transformStyle: "preserve-3d",
+        perspective: keep3D ? `${perspective}px` : undefined,
+        perspectiveOrigin: keep3D ? "50% 50%" : undefined,
       }}
     >
-      {/* Motion & Reveal Layer */}
       <div
         className="w-full h-full"
         style={{
@@ -233,23 +214,20 @@ export default function ParallaxReveal({
           filter: prefersReducedMotion
             ? "none"
             : isVisible
-            ? "blur(0px)"
+            ? "none"
             : `blur(${blur}px)`,
           transition: prefersReducedMotion
             ? "opacity 300ms ease"
             : `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1) ${delay}ms, transform ${duration}ms cubic-bezier(0.16, 1, 0.3, 1) ${delay}ms, filter ${duration}ms cubic-bezier(0.16, 1, 0.3, 1) ${delay}ms`,
-          transformStyle: "preserve-3d",
           willChange: !isSettled ? "transform, opacity, filter" : "auto",
         }}
       >
-        {/* Zero-G Ambient Float Layer (kicks in gracefully once settled) */}
         <div
           className={`w-full h-full ${
             isSettled && ambientFloat && !prefersReducedMotion ? "cosmic-card-float" : ""
           }`}
           style={{
             animationDelay: floatDelay ? `${floatDelay}s` : undefined,
-            transformStyle: "preserve-3d",
           }}
         >
           {children}

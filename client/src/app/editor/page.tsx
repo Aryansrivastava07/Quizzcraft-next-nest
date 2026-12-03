@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, Suspense } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import CosmicCanvas from "@/components/canvas/CosmicCanvas";
 import Navbar from "@/components/layout/Navbar";
@@ -787,13 +786,6 @@ function CreatorEditorContent() {
                 <span className="material-symbols-outlined text-sm">ios_share</span>
                 <span>Export JSON</span>
               </button>
-              <Link
-                href={quizId ? `/deploy?quizId=${quizId}` : "/deploy"}
-                className="px-4 py-2.5 rounded-xl bg-primary-container/20 text-primary-fixed hover:bg-primary-container/30 border border-primary-container/40 flex items-center gap-2 transition-all font-semibold shadow-sm"
-              >
-                <span className="material-symbols-outlined text-sm">send</span>
-                <span>Deploy Hub</span>
-              </Link>
             </div>
           </section>
         </ParallaxReveal>
@@ -839,14 +831,6 @@ function CreatorEditorContent() {
                   })}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleAddNewQuestion}
-                  className="w-full py-2.5 rounded-xl bg-surface-container-high hover:bg-surface-bright text-on-surface font-headline-sm text-xs font-semibold flex items-center justify-center gap-2 border border-outline-variant/30 transition-all active:scale-95 cursor-pointer shadow-sm"
-                >
-                  <span className="material-symbols-outlined text-base">add_circle</span>
-                  <span>Append New Question</span>
-                </button>
               </div>
 
               {/* Runtime Settings Card with UI-Matching Switches & Temporal Slider */}

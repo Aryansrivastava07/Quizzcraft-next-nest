@@ -60,15 +60,6 @@ export default function OrgPortalPage() {
                   </div>
 
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-                    <button
-                      onClick={handleCopyInvite}
-                      className="px-4 py-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-medium text-white flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm"
-                    >
-                      <span className="material-symbols-outlined text-sm text-tertiary">
-                        {copiedLink ? "check" : "link"}
-                      </span>
-                      <span>{copiedLink ? "Invite Link Copied!" : "Copy Join Link"}</span>
-                    </button>
 
                     {isOrgAdmin && (
                       <Link

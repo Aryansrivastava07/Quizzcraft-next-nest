@@ -63,12 +63,16 @@ export function deriveTopic(title?: string, questions?: any[]): string {
     return 'Sports & Athletics';
   }
 
-  // If title has a clean, meaningful name (e.g. "Cellular Respiration", "Linear Algebra"), extract first 2-3 words
+  // If title has a clean, meaningful name, extract up to 3 words without ending on a preposition
   if (title && title.trim().length > 3 && !title.toLowerCase().includes('generated') && !title.toLowerCase().includes('untitled')) {
     const cleaned = title.replace(/^(quiz on|test on|quiz about|introduction to|fundamentals of|basics of|mastering|overview of)\s+/i, '').trim();
     if (cleaned.length > 2) {
-      const words = cleaned.split(/\s+/).slice(0, 3).join(' ');
-      return words.charAt(0).toUpperCase() + words.slice(1);
+      const words = cleaned.split(/\s+/).slice(0, 3);
+      while (words.length > 1 && /^(of|for|and|in|on|the|to|with|by)$/i.test(words[words.length - 1])) {
+        words.pop();
+      }
+      const topicStr = words.join(' ');
+      return topicStr.charAt(0).toUpperCase() + topicStr.slice(1);
     }
   }
 

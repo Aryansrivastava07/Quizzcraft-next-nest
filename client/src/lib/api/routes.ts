@@ -40,6 +40,8 @@ export const API_ROUTES = {
     base: `${API_BASE_URL}/api/quiz`,
     // POST multipart/form-data: prompt, images, videos, pdfs
     generate: `${API_BASE_URL}/api/quiz/generate`,
+    // POST multipart/form-data: zero-signup 5-question homepage preview
+    previewGenerate: `${API_BASE_URL}/api/quiz/preview-generate`,
     // GET: Fetch quiz details and questions by quizId
     get: (quizId: string) => `${API_BASE_URL}/api/quiz/${quizId}`,
     // GET: Fetch quiz details and questions by 6-digit PIN

@@ -4,6 +4,7 @@ import React from "react";
 import CosmicCanvas from "@/components/canvas/CosmicCanvas";
 import Navbar from "@/components/layout/Navbar";
 import HeroSection from "@/components/hero/HeroSection";
+import InstantStudyTrialSection from "@/components/sections/InstantStudyTrialSection";
 import SacredSynthesisSection from "@/components/sections/SacredSynthesisSection";
 import KineticMasterySection from "@/components/sections/KineticMasterySection";
 import GuildsSection from "@/components/sections/GuildsSection";
@@ -11,7 +12,7 @@ import AfterlightSection from "@/components/sections/AfterlightSection";
 import Footer from "@/components/layout/Footer";
 import { useScrollSpy } from "@/hooks/useScrollSpy";
 
-const sectionIds = ["hero", "how-it-works", "ch-03", "ch-04", "ch-05"];
+const sectionIds = ["hero", "try-now", "how-it-works", "ch-03", "ch-04", "ch-05"];
 
 export default function Home() {
   const { activeSection } = useScrollSpy(sectionIds);
@@ -24,19 +25,22 @@ export default function Home() {
       {/* Persistent Floating Header with Clean Nav */}
       <Navbar activeChapter={activeSection} />
 
-      {/* Hero // 3D Interactive Perspective Quiz Card */}
+      {/* Hero // Student-First Positioning + Interactive 3D Quiz & Mini-Leaderboard */}
       <HeroSection />
 
-      {/* How It Works // Sacred Synthesis */}
+      {/* Zero-Signup Instant PDF / Notes 5-Question Trial */}
+      <InstantStudyTrialSection />
+
+      {/* How It Works */}
       <SacredSynthesisSection />
 
-      {/* Kinetic Mastery (Features Bento Grid) */}
+      {/* Core Capabilities */}
       <KineticMasterySection />
 
-      {/* Guilds & Personas (Workspaces) */}
+      {/* Solo Students, Educators & Institutional Cohorts */}
       <GuildsSection />
 
-      {/* Afterlight (Launch Studio CTA) */}
+      {/* Final CTA & Free Limits */}
       <AfterlightSection />
 
       {/* Footer */}

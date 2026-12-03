@@ -140,6 +140,14 @@ export interface Quiz {
   createdAt?: string;
 }
 
+export type SuperAdminQuizRow = Pick<Quiz,
+  "quizId" | "title" | "ownerEmail" | "status" | "accessMode" |
+  "deploymentType" | "orgId" | "groupId" | "isPractice" | "createdAt"
+> & {
+  questionsCount: number;
+  attemptsCount: number;
+};
+
 export interface GenerateQuizParams {
   prompt: string;
   questionCount?: number;

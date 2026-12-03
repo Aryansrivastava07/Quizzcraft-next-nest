@@ -5,6 +5,7 @@ import {
   Organization,
   OrgMember,
   SuperAdminStats,
+  SuperAdminQuizRow,
   AdminUserActivity,
   UserMe,
   Quiz,
@@ -108,7 +109,7 @@ export const orgService = {
    * Super Admin: List all quizzes created across all organizations
    */
   async getSuperAdminQuizzes() {
-    return apiClient<{ quizzes: Quiz[]; total: number }>(API_ROUTES.superAdmin.quizzes, {
+    return apiClient<{ quizzes: SuperAdminQuizRow[] }>(API_ROUTES.superAdmin.quizzes, {
       method: "GET",
     });
   },

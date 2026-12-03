@@ -560,17 +560,9 @@ export default function GroupWorkspacePage() {
                 </div>
                 <h3 className="text-base font-bold text-white">No Quizzes Assigned Yet</h3>
                 <p className="text-xs text-on-surface-variant mt-1 max-w-sm mx-auto">
-                  Your instructor hasn't posted any mission quizzes to this group. Check back soon or
+                  Your instructor hasn&apos;t posted any mission quizzes to this group. Check back soon or
                   start a conversation in the discussion room.
                 </p>
-                {isCreatorOrAdmin && (
-                  <button
-                    onClick={handleOpenAssignModal}
-                    className="mt-4 px-4 py-2 rounded-xl bg-primary-container text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Assign Quiz to Cohort
-                  </button>
-                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -729,7 +721,7 @@ export default function GroupWorkspacePage() {
                               <span>Regarding Quiz Question:</span>
                             </div>
                             <p className="text-white font-medium italic">
-                              "{msg.questionContext.questionSnippet}"
+                              &quot;{msg.questionContext.questionSnippet}&quot;
                             </p>
                             {msg.questionContext.quizTitle && (
                               <span className="text-[10px] text-on-surface-variant mt-1 block">
@@ -778,7 +770,7 @@ export default function GroupWorkspacePage() {
                     help_center
                   </span>
                   <span className="text-white truncate">
-                    Question Context: <em>"{questionContext.questionSnippet}"</em>
+                    Question Context: <em>&quot;{questionContext.questionSnippet}&quot;</em>
                   </span>
                 </div>
                 <button

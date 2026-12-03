@@ -21,6 +21,14 @@
   <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
   [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
 
+## Blog publishing
+
+Run `npm run migrate:blog` from `backend` with `MONGO_URI` pointing to the intended database. The backend also runs this migration at startup. It creates the publication indexes and inserts the five editorial articles. Repeating the migration preserves existing articles and publication dates.
+
+Set the frontend's `BACKEND_URL` to the Nest server. Authors and site administrators use `/blog/write` for drafts and editorial review. The public index, articles and sitemap read published records directly.
+
+To run the MongoDB publishing tests, set `BLOG_TEST_MONGO_URI` to a local test MongoDB instance and run `npm test -- --runInBand`. The suite creates and removes its own uniquely named test database.
+
 ## Description
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
