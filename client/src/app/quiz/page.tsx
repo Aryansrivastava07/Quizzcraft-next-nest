@@ -226,7 +226,7 @@ function ActiveQuizPlatformContent() {
         setTemporalLimit(hasTemporalLimit);
         const qTime = fetchedQuiz.questime || 60;
         setQuestime(qTime);
-        const shouldShuffle = fetchedQuiz.dynamicShuffle !== false;
+        const shouldShuffle = fetchedQuiz.dynamicShuffle !== false && fetchedQuiz.shuffleChoices !== false;
 
         // Anti-cheat settings from quiz definition
         const isAntiCheat = Boolean(fetchedQuiz.antiCheat);
@@ -870,7 +870,7 @@ function ActiveQuizPlatformContent() {
               </div>
             )}
 
-            {/* Card Meta & Mark Bookmark */}
+            {/* Question details */}
             <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3 mb-4">
               <div className="flex items-center gap-2 text-xs font-label-code text-on-surface-variant">
                 <span>
@@ -884,23 +884,6 @@ function ActiveQuizPlatformContent() {
                 <span className="text-tertiary">+{currentQ.xp} XP</span>
               </div>
 
-              <button
-                aria-label="Mark question for review"
-              aria-pressed={markedQuestions.includes(currentQ.id)}
-              onClick={handleToggleMark}
-                className={`flex items-center gap-1 text-xs font-label-code transition-colors cursor-pointer ${
-                  markedQuestions.includes(currentQ.id)
-                    ? "text-amber-accent font-bold"
-                    : "text-on-surface-variant hover:text-primary"
-                }`}
-              >
-                <span className="material-symbols-outlined text-base">
-                  {markedQuestions.includes(currentQ.id) ? "bookmark_added" : "bookmark"}
-                </span>
-                <span className="hidden sm:inline">
-                  {markedQuestions.includes(currentQ.id) ? "Marked for Review" : "Mark for Review"}
-                </span>
-              </button>
             </div>
 
             {/* Question Statement */}

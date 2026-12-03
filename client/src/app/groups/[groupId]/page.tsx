@@ -651,7 +651,7 @@ export default function GroupWorkspacePage() {
                   className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition hover:shadow-violet-600/50"
                 >
                   <ClipboardList className="w-3.5 h-3.5" />
-                  <span>Assign</span>
+                  <span>Assign Quiz</span>
                 </button>
               )}
             </div>
@@ -1101,15 +1101,6 @@ export default function GroupWorkspacePage() {
                     </div>
                   </div>
 
-                  {isCreatorOrAdmin && (
-                    <button
-                      onClick={handleOpenAssignModal}
-                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition"
-                    >
-                      <ClipboardList className="w-3.5 h-3.5" />
-                      <span>Assign Quiz</span>
-                    </button>
-                  )}
                 </div>
 
                 {/* Quizzes Grid */}
@@ -1122,17 +1113,9 @@ export default function GroupWorkspacePage() {
                       <h4 className="text-sm font-bold text-white">No Quizzes Assigned Yet</h4>
                       <p className="text-xs text-slate-400 max-w-sm mt-1.5 leading-relaxed">
                         {isCreatorOrAdmin
-                          ? "You haven't assigned any quizzes to this cohort. Click Assign Quiz above to schedule an exclusive arena or open homework mission."
+                          ? "You haven't assigned any quizzes to this cohort. Select Assign Quiz to schedule an exclusive arena or open homework mission."
                           : "The instructor has not assigned any quiz missions to this cohort yet. Transmissions will appear here once posted."}
                       </p>
-                      {isCreatorOrAdmin && (
-                        <button
-                          onClick={handleOpenAssignModal}
-                          className="mt-4 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition"
-                        >
-                          Assign Generated Quiz
-                        </button>
-                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

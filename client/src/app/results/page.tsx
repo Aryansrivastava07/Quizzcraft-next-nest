@@ -393,18 +393,18 @@ function QuizResultsContent() {
                   <span>Accuracy &amp; Time Telemetry</span>
                 </a>
                 <a
-                  href="#solutions-section"
-                  className="px-3 py-1.5 rounded-full bg-surface-container-highest/60 hover:bg-primary-container/30 hover:text-primary transition-all flex items-center gap-1.5 text-on-surface"
-                >
-                  <span className="material-symbols-outlined text-sm">fact_check</span>
-                  <span>Question Solutions</span>
-                </a>
-                <a
                   href="#leaderboard-section"
                   className="px-3 py-1.5 rounded-full bg-surface-container-highest/60 hover:bg-primary-container/30 hover:text-primary transition-all flex items-center gap-1.5 text-on-surface"
                 >
                   <span className="material-symbols-outlined text-sm">trophy</span>
                   <span>Fleet Leaderboard</span>
+                </a>
+                <a
+                  href="#solutions-section"
+                  className="px-3 py-1.5 rounded-full bg-surface-container-highest/60 hover:bg-primary-container/30 hover:text-primary transition-all flex items-center gap-1.5 text-on-surface"
+                >
+                  <span className="material-symbols-outlined text-sm">fact_check</span>
+                  <span>Question Solutions</span>
                 </a>
               </div>
 
@@ -433,7 +433,7 @@ function QuizResultsContent() {
         {/* 2. Telemetry Section: Correct vs Incorrect & User Avg Time per Q   */}
         {/* =================================================================== */}
         <ParallaxReveal direction="up" distance={25} delay={100} duration={750}>
-          <section className="space-y-4" id="analytics-grid">
+          <section className="scroll-mt-24 space-y-4" id="analytics-grid">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-tertiary text-xl">
@@ -598,343 +598,339 @@ function QuizResultsContent() {
         </ParallaxReveal>
 
         {/* =================================================================== */}
-        {/* 3. Question Solutions Breakdown Section (Real Quiz Questions)      */}
+        {/* 3. Fleet Leaderboard Section (Real Participants)                  */}
         {/* =================================================================== */}
-        <ParallaxReveal direction="up" distance={25} delay={100} duration={750}>
-          <section className="space-y-4" id="solutions-section">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-tertiary text-xl">
-                    fact_check
-                  </span>
-                  <h2 className="font-headline-lg text-xl sm:text-2xl text-on-surface font-semibold tracking-tight">
-                    Full Question Breakdown &amp; Solutions
-                  </h2>
-                </div>
-                <p className="text-xs text-on-surface-variant mt-0.5">
-                  Review verified solutions, your answers, explanations, and time spent per question
-                </p>
+        <section className="scroll-mt-24 space-y-4" id="leaderboard-section">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-primary text-xl">
+                  emoji_events
+                </span>
+                <h2 className="font-headline-lg text-xl sm:text-2xl text-on-surface font-semibold tracking-tight">
+                  Cosmic Fleet Leaderboard
+                </h2>
               </div>
-
-              {/* Filter Pills */}
-              <div className="flex items-center gap-1.5 font-headline-sm text-xs">
-                <button
-                  type="button"
-                  onClick={() => setFilterReview("all")}
-                  className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                    filterReview === "all"
-                      ? "bg-primary text-on-primary font-semibold"
-                      : "bg-surface-container-high text-on-surface hover:text-primary"
-                  }`}
-                >
-                  All ({questions.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterReview("correct")}
-                  className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                    filterReview === "correct"
-                      ? "bg-emerald-600 text-white font-semibold"
-                      : "bg-surface-container-high text-on-surface hover:text-primary"
-                  }`}
-                >
-                  Correct ({attempt.correctCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterReview("incorrect")}
-                  className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
-                    filterReview === "incorrect"
-                      ? "bg-error text-on-error font-semibold"
-                      : "bg-surface-container-high text-on-surface hover:text-primary"
-                  }`}
-                >
-                  Incorrect ({attempt.incorrectCount})
-                </button>
-              </div>
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                Verified standings for {quiz.title} ({resultData.leaderboard.length} Cadets Ranked)
+              </p>
             </div>
 
-            {/* Questions List */}
-            <div className="space-y-3">
-              {filteredQuestions.length === 0 ? (
-                <div className="p-8 rounded-2xl bg-surface-container-low/80 border border-outline-variant/30 text-center text-xs text-on-surface-variant">
-                  No questions match the selected filter ({filterReview}).
-                </div>
-              ) : (
-                filteredQuestions.map((q) => {
-                  const isCorrect = q.isCorrect;
-                  const borderClass = isCorrect
-                    ? "border-emerald-500/40 bg-surface-container-low/85"
-                    : "border-error/40 bg-surface-container-low/85";
+            <div className="inline-flex p-1 rounded-full bg-surface-container-high border border-outline-variant/30 text-xs font-headline-sm">
+              <span className="px-3 py-0.5 rounded-full font-semibold bg-primary text-on-primary shadow-sm">
+                All Cadets ({resultData.leaderboard.length})
+              </span>
+            </div>
+          </div>
 
-                  return (
-                    <div
-                      key={q.questionId}
-                      className={`rounded-2xl p-5 border ${borderClass} space-y-3 backdrop-blur-xl shadow-md transition-all`}
-                    >
-                      {/* Card Header */}
-                      <div className="flex flex-wrap justify-between items-center text-xs pb-2 border-b border-outline-variant/20 gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="font-label-code font-bold text-primary">
-                            #{q.id.toString().padStart(2, "0")}
+          {/* Podium (Top 3) */}
+          {topThree.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end pt-3">
+              {topThree.map((pilot, idx) => {
+                const isFirst = idx === 0;
+                const isSecond = idx === 1;
+                const isThird = idx === 2;
+
+                const orderClass = isFirst
+                  ? "order-1 md:order-2"
+                  : isSecond
+                  ? "order-2 md:order-1"
+                  : "order-3";
+
+                const medalBadge = isFirst
+                  ? "1st • GRAND CHAMPION"
+                  : isSecond
+                  ? "2nd PLACE"
+                  : "3rd PLACE";
+
+                const borderGlow = isFirst
+                  ? "border-2 border-tertiary/60 md:-translate-y-2 shadow-xl shadow-tertiary/20"
+                  : isSecond
+                  ? "border border-primary/40 shadow-lg shadow-primary/10"
+                  : "border border-outline-variant/40 shadow-lg";
+
+                return (
+                  <div
+                    key={pilot.sessionId}
+                    className={`${orderClass} rounded-2xl p-5 border relative bg-surface-container-low/90 backdrop-blur-md ${borderGlow}`}
+                  >
+                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-surface-container-highest text-white text-[10px] font-label-code font-bold uppercase tracking-wider flex items-center gap-1 shadow-md border border-white/10">
+                      <span className="material-symbols-outlined text-xs">
+                        {isFirst ? "military_tech" : isSecond ? "star" : "workspace_premium"}
+                      </span>
+                      <span>{pilot.isCurrentUser ? `${medalBadge} • YOU` : medalBadge}</span>
+                    </div>
+
+                    <div className="flex flex-col items-center text-center mt-2">
+                      <div className="w-14 h-14 rounded-full border-2 border-primary p-0.5 mb-2 relative bg-surface-container flex items-center justify-center font-bold text-lg text-primary overflow-hidden">
+                        {pilot.avatar ? (
+                          <img src={pilot.avatar} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          pilot.username?.[0]?.toUpperCase() || "C"
+                        )}
+                        <span className="absolute bottom-0 right-0 bg-primary text-on-primary text-[10px] font-label-code font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                          {idx + 1}
+                        </span>
+                      </div>
+
+                      <h4 className="font-headline-sm text-base text-on-surface font-bold truncate max-w-xs">
+                        {pilot.fullName}
+                      </h4>
+                      <span className="font-label-code text-xs text-primary">
+                        @{pilot.username}
+                      </span>
+
+                      <div className="mt-3 w-full bg-surface-container-highest/50 rounded-xl p-2 flex justify-around text-center text-xs">
+                        <div>
+                          <span className="block text-[10px] font-label-code text-on-surface-variant">SCORE</span>
+                          <span className="font-stat-counter text-sm text-primary font-bold">
+                            {pilot.score}/{attempt.totalQuestions}
                           </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-label-code font-bold text-[10px] border ${
-                              isCorrect
-                                ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                                : "bg-error-container/30 text-error border-error/40"
-                            }`}
-                          >
-                            {isCorrect ? `CORRECT (+${q.xp} XP)` : "INCORRECT (0 XP)"}
-                          </span>
-                          {q.timeSpentSeconds !== undefined && q.timeSpentSeconds > 0 && (
-                            <span className="text-on-surface-variant font-mono text-[11px] flex items-center gap-1">
-                              <span className="material-symbols-outlined text-xs">timer</span>
-                              Time: {formatDuration(q.timeSpentSeconds)}
-                            </span>
-                          )}
                         </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="font-label-code text-[10px] uppercase px-2 py-0.5 rounded bg-surface-container border border-white/5 text-on-surface-variant">
-                            {q.level}
+                        <div className="w-[1px] bg-outline-variant/30" />
+                        <div>
+                          <span className="block text-[10px] font-label-code text-on-surface-variant">ACC</span>
+                          <span className="font-stat-counter text-sm text-tertiary font-bold">
+                            {pilot.percentage}%
+                          </span>
+                        </div>
+                        <div className="w-[1px] bg-outline-variant/30" />
+                        <div>
+                          <span className="block text-[10px] font-label-code text-on-surface-variant">TIME</span>
+                          <span className="font-stat-counter text-sm text-on-surface font-bold">
+                            {formatDuration(pilot.totalTimeSpentSeconds || 0)}
                           </span>
                         </div>
                       </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
-                      {/* Question Statement */}
-                      <p className="text-sm font-headline-sm text-on-surface font-medium leading-relaxed">
-                        {q.question}
-                      </p>
+          {/* Standings Table */}
+          <div className="rounded-2xl overflow-hidden border border-outline-variant/30 bg-surface-container-low/85 backdrop-blur-xl shadow-lg">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-outline-variant/30 bg-surface-container-highest/40 text-on-surface-variant font-label-code text-[11px] uppercase tracking-wider">
+                    <th className="py-3 px-4">Rank</th>
+                    <th className="py-3 px-4">Cadet Pilot</th>
+                    <th className="py-3 px-4 text-center">Score</th>
+                    <th className="py-3 px-4 text-right">Accuracy</th>
+                    <th className="py-3 px-4 text-right">Avg Response</th>
+                    <th className="py-3 px-4 text-right">Total Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/20 font-body-md">
+                  {resultData.leaderboard.map((entry) => {
+                    const isMe = entry.isCurrentUser;
+                    return (
+                      <tr
+                        key={entry.sessionId}
+                        className={`transition-colors ${
+                          isMe
+                            ? "bg-primary-container/15 hover:bg-primary-container/25 border-l-4 border-l-primary"
+                            : "hover:bg-surface-container-high/40"
+                        }`}
+                      >
+                        <td className="py-3 px-4 font-label-code font-bold text-tertiary">
+                          #{entry.rank.toString().padStart(2, "0")}
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-on-surface">
+                          <div className="flex items-center gap-2">
+                            {isMe && (
+                              <span className="px-1.5 py-0.5 rounded bg-primary text-on-primary text-[10px] font-label-code font-bold">
+                                YOU
+                              </span>
+                            )}
+                            <span>{entry.fullName}</span>
+                            <span className="text-[11px] text-on-surface-variant font-normal">
+                              (@{entry.username})
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-center font-mono font-bold text-white">
+                          {entry.score} / {attempt.totalQuestions}
+                        </td>
+                        <td className="py-3 px-4 text-right font-label-code text-tertiary font-semibold">
+                          {entry.percentage}%
+                        </td>
+                        <td className="py-3 px-4 text-right font-label-code text-on-surface">
+                          {entry.avgResponseTime ? `${entry.avgResponseTime}s` : "—"}
+                        </td>
+                        <td className="py-3 px-4 text-right font-label-code text-on-surface-variant">
+                          {formatDuration(entry.totalTimeSpentSeconds || 0)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
 
-                      {/* Reference Media if present */}
-                      {q.reference?.mediaUrl && (
-                        <div className="my-2 rounded-xl overflow-hidden max-h-48 border border-white/10 bg-black/40">
-                          <img
-                            src={q.reference.mediaUrl}
-                            alt={q.reference.caption || "Question reference"}
-                            className="w-full h-full object-contain max-h-48"
-                            onError={(e) => {
-                              (e.target as HTMLElement).style.display = "none";
-                            }}
-                          />
+        {/* =================================================================== */}
+        {/* 4. Question Solutions Breakdown Section (Real Quiz Questions)      */}
+        {/* =================================================================== */}
+        <section className="scroll-mt-24 space-y-4" id="solutions-section">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-tertiary text-xl">
+                  fact_check
+                </span>
+                <h2 className="font-headline-lg text-xl sm:text-2xl text-on-surface font-semibold tracking-tight">
+                  Full Question Breakdown &amp; Solutions
+                </h2>
+              </div>
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                Review verified solutions, your answers, explanations, and time spent per question
+              </p>
+            </div>
+
+            {/* Filter Pills */}
+            <div className="flex items-center gap-1.5 font-headline-sm text-xs">
+              <button
+                type="button"
+                onClick={() => setFilterReview("all")}
+                className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+                  filterReview === "all"
+                    ? "bg-primary text-on-primary font-semibold"
+                    : "bg-surface-container-high text-on-surface hover:text-primary"
+                }`}
+              >
+                All ({questions.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterReview("correct")}
+                className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+                  filterReview === "correct"
+                    ? "bg-emerald-600 text-white font-semibold"
+                    : "bg-surface-container-high text-on-surface hover:text-primary"
+                }`}
+              >
+                Correct ({attempt.correctCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterReview("incorrect")}
+                className={`px-3 py-1 rounded-full transition-all cursor-pointer ${
+                  filterReview === "incorrect"
+                    ? "bg-error text-on-error font-semibold"
+                    : "bg-surface-container-high text-on-surface hover:text-primary"
+                }`}
+              >
+                Incorrect ({attempt.incorrectCount})
+              </button>
+            </div>
+          </div>
+
+          {/* Questions List */}
+          <div className="space-y-3">
+            {filteredQuestions.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-surface-container-low/80 border border-outline-variant/30 text-center text-xs text-on-surface-variant">
+                No questions match the selected filter ({filterReview}).
+              </div>
+            ) : (
+              filteredQuestions.map((q) => {
+                const isCorrect = q.isCorrect;
+                const borderClass = isCorrect
+                  ? "border-emerald-500/40 bg-surface-container-low/85"
+                  : "border-error/40 bg-surface-container-low/85";
+
+                return (
+                  <div
+                    key={q.questionId}
+                    className={`rounded-2xl p-5 border ${borderClass} space-y-3 backdrop-blur-xl shadow-md transition-all`}
+                  >
+                    {/* Card Header */}
+                    <div className="flex flex-wrap justify-between items-center text-xs pb-2 border-b border-outline-variant/20 gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-label-code font-bold text-primary">
+                          #{q.id.toString().padStart(2, "0")}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-label-code font-bold text-[10px] border ${
+                            isCorrect
+                              ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                              : "bg-error-container/30 text-error border-error/40"
+                          }`}
+                        >
+                          {isCorrect ? `CORRECT (+${q.xp} XP)` : "INCORRECT (0 XP)"}
+                        </span>
+                        {q.timeSpentSeconds !== undefined && q.timeSpentSeconds > 0 && (
+                          <span className="text-on-surface-variant font-mono text-[11px] flex items-center gap-1">
+                            <span className="material-symbols-outlined text-xs">timer</span>
+                            Time: {formatDuration(q.timeSpentSeconds)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="font-label-code text-[10px] uppercase px-2 py-0.5 rounded bg-surface-container border border-white/5 text-on-surface-variant">
+                          {q.level}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Question Statement */}
+                    <p className="text-sm font-headline-sm text-on-surface font-medium leading-relaxed">
+                      {q.question}
+                    </p>
+
+                    {/* Reference Media if present */}
+                    {q.reference?.mediaUrl && (
+                      <div className="my-2 rounded-xl overflow-hidden max-h-48 border border-white/10 bg-black/40">
+                        <img
+                          src={q.reference.mediaUrl}
+                          alt={q.reference.caption || "Question reference"}
+                          className="w-full h-full object-contain max-h-48"
+                          onError={(e) => {
+                            (e.target as HTMLElement).style.display = "none";
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {/* Answer Feedback Box */}
+                    <div
+                      className={`p-3.5 rounded-xl text-xs space-y-1.5 border ${
+                        isCorrect
+                          ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-300"
+                          : "bg-error-container/20 border-error/30 text-error"
+                      }`}
+                    >
+                      <div className="font-bold font-label-code">
+                        <span>Your Response: </span>
+                        <span className={isCorrect ? "text-emerald-200" : "text-rose-300 underline"}>
+                          {q.userAnswer ? `[${q.userAnswer}]` : "No answer selected"}
+                        </span>
+                      </div>
+
+                      {!isCorrect && (
+                        <div className="font-bold font-label-code text-emerald-300">
+                          <span>Correct Answer: </span>
+                          <span>[{q.correctAnswer}]</span>
                         </div>
                       )}
 
-                      {/* Answer Feedback Box */}
-                      <div
-                        className={`p-3.5 rounded-xl text-xs space-y-1.5 border ${
-                          isCorrect
-                            ? "bg-emerald-950/20 border-emerald-500/30 text-emerald-300"
-                            : "bg-error-container/20 border-error/30 text-error"
-                        }`}
-                      >
-                        <div className="font-bold font-label-code">
-                          <span>Your Response: </span>
-                          <span className={isCorrect ? "text-emerald-200" : "text-rose-300 underline"}>
-                            {q.userAnswer ? `[${q.userAnswer}]` : "No answer selected"}
-                          </span>
-                        </div>
-
-                        {!isCorrect && (
-                          <div className="font-bold font-label-code text-emerald-300">
-                            <span>Correct Answer: </span>
-                            <span>[{q.correctAnswer}]</span>
-                          </div>
-                        )}
-
-                        {q.explanation && (
-                          <p className="text-on-surface-variant text-[11px] mt-1.5 leading-relaxed pt-1 border-t border-white/10">
-                            <strong className="text-white">Explanation: </strong>
-                            {q.explanation}
-                          </p>
-                        )}
-                      </div>
+                      {q.explanation && (
+                        <p className="text-on-surface-variant text-[11px] mt-1.5 leading-relaxed pt-1 border-t border-white/10">
+                          <strong className="text-white">Explanation: </strong>
+                          {q.explanation}
+                        </p>
+                      )}
                     </div>
-                  );
-                })
-              )}
-            </div>
-          </section>
-        </ParallaxReveal>
-
-        {/* =================================================================== */}
-        {/* 4. Fleet Leaderboard Section (Real Participants)                  */}
-        {/* =================================================================== */}
-        <ParallaxReveal direction="up" distance={30} delay={100} duration={800}>
-          <section className="space-y-4" id="leaderboard-section">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-primary text-xl">
-                    emoji_events
-                  </span>
-                  <h2 className="font-headline-lg text-xl sm:text-2xl text-on-surface font-semibold tracking-tight">
-                    Cosmic Fleet Leaderboard
-                  </h2>
-                </div>
-                <p className="text-xs text-on-surface-variant mt-0.5">
-                  Verified standings for {quiz.title} ({resultData.leaderboard.length} Cadets Ranked)
-                </p>
-              </div>
-
-              <div className="inline-flex p-1 rounded-full bg-surface-container-high border border-outline-variant/30 text-xs font-headline-sm">
-                <span className="px-3 py-0.5 rounded-full font-semibold bg-primary text-on-primary shadow-sm">
-                  All Cadets ({resultData.leaderboard.length})
-                </span>
-              </div>
-            </div>
-
-            {/* Podium (Top 3) */}
-            {topThree.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end pt-3">
-                {topThree.map((pilot, idx) => {
-                  const isFirst = idx === 0;
-                  const isSecond = idx === 1;
-                  const isThird = idx === 2;
-
-                  const orderClass = isFirst
-                    ? "order-1 md:order-2"
-                    : isSecond
-                    ? "order-2 md:order-1"
-                    : "order-3";
-
-                  const medalBadge = isFirst
-                    ? "1st • GRAND CHAMPION"
-                    : isSecond
-                    ? "2nd PLACE"
-                    : "3rd PLACE";
-
-                  const borderGlow = isFirst
-                    ? "border-2 border-tertiary/60 md:-translate-y-2 shadow-xl shadow-tertiary/20"
-                    : isSecond
-                    ? "border border-primary/40 shadow-lg shadow-primary/10"
-                    : "border border-outline-variant/40 shadow-lg";
-
-                  return (
-                    <div
-                      key={pilot.sessionId}
-                      className={`${orderClass} rounded-2xl p-5 border relative bg-surface-container-low/90 backdrop-blur-md ${borderGlow}`}
-                    >
-                      <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-surface-container-highest text-white text-[10px] font-label-code font-bold uppercase tracking-wider flex items-center gap-1 shadow-md border border-white/10">
-                        <span className="material-symbols-outlined text-xs">
-                          {isFirst ? "military_tech" : isSecond ? "star" : "workspace_premium"}
-                        </span>
-                        <span>{pilot.isCurrentUser ? `${medalBadge} • YOU` : medalBadge}</span>
-                      </div>
-
-                      <div className="flex flex-col items-center text-center mt-2">
-                        <div className="w-14 h-14 rounded-full border-2 border-primary p-0.5 mb-2 relative bg-surface-container flex items-center justify-center font-bold text-lg text-primary overflow-hidden">
-                          {pilot.avatar ? (
-                            <img src={pilot.avatar} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            pilot.username?.[0]?.toUpperCase() || "C"
-                          )}
-                          <span className="absolute bottom-0 right-0 bg-primary text-on-primary text-[10px] font-label-code font-bold w-4 h-4 rounded-full flex items-center justify-center">
-                            {idx + 1}
-                          </span>
-                        </div>
-
-                        <h4 className="font-headline-sm text-base text-on-surface font-bold truncate max-w-xs">
-                          {pilot.fullName}
-                        </h4>
-                        <span className="font-label-code text-xs text-primary">
-                          @{pilot.username}
-                        </span>
-
-                        <div className="mt-3 w-full bg-surface-container-highest/50 rounded-xl p-2 flex justify-around text-center text-xs">
-                          <div>
-                            <span className="block text-[10px] font-label-code text-on-surface-variant">SCORE</span>
-                            <span className="font-stat-counter text-sm text-primary font-bold">
-                              {pilot.score}/{attempt.totalQuestions}
-                            </span>
-                          </div>
-                          <div className="w-[1px] bg-outline-variant/30" />
-                          <div>
-                            <span className="block text-[10px] font-label-code text-on-surface-variant">ACC</span>
-                            <span className="font-stat-counter text-sm text-tertiary font-bold">
-                              {pilot.percentage}%
-                            </span>
-                          </div>
-                          <div className="w-[1px] bg-outline-variant/30" />
-                          <div>
-                            <span className="block text-[10px] font-label-code text-on-surface-variant">TIME</span>
-                            <span className="font-stat-counter text-sm text-on-surface font-bold">
-                              {formatDuration(pilot.totalTimeSpentSeconds || 0)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })
             )}
-
-            {/* Standings Table */}
-            <div className="rounded-2xl overflow-hidden border border-outline-variant/30 bg-surface-container-low/85 backdrop-blur-xl shadow-lg">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-outline-variant/30 bg-surface-container-highest/40 text-on-surface-variant font-label-code text-[11px] uppercase tracking-wider">
-                      <th className="py-3 px-4">Rank</th>
-                      <th className="py-3 px-4">Cadet Pilot</th>
-                      <th className="py-3 px-4 text-center">Score</th>
-                      <th className="py-3 px-4 text-right">Accuracy</th>
-                      <th className="py-3 px-4 text-right">Avg Response</th>
-                      <th className="py-3 px-4 text-right">Total Time</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant/20 font-body-md">
-                    {resultData.leaderboard.map((entry) => {
-                      const isMe = entry.isCurrentUser;
-                      return (
-                        <tr
-                          key={entry.sessionId}
-                          className={`transition-colors ${
-                            isMe
-                              ? "bg-primary-container/15 hover:bg-primary-container/25 border-l-4 border-l-primary"
-                              : "hover:bg-surface-container-high/40"
-                          }`}
-                        >
-                          <td className="py-3 px-4 font-label-code font-bold text-tertiary">
-                            #{entry.rank.toString().padStart(2, "0")}
-                          </td>
-                          <td className="py-3 px-4 font-semibold text-on-surface">
-                            <div className="flex items-center gap-2">
-                              {isMe && (
-                                <span className="px-1.5 py-0.5 rounded bg-primary text-on-primary text-[10px] font-label-code font-bold">
-                                  YOU
-                                </span>
-                              )}
-                              <span>{entry.fullName}</span>
-                              <span className="text-[11px] text-on-surface-variant font-normal">
-                                (@{entry.username})
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-center font-mono font-bold text-white">
-                            {entry.score} / {attempt.totalQuestions}
-                          </td>
-                          <td className="py-3 px-4 text-right font-label-code text-tertiary font-semibold">
-                            {entry.percentage}%
-                          </td>
-                          <td className="py-3 px-4 text-right font-label-code text-on-surface">
-                            {entry.avgResponseTime ? `${entry.avgResponseTime}s` : "—"}
-                          </td>
-                          <td className="py-3 px-4 text-right font-label-code text-on-surface-variant">
-                            {formatDuration(entry.totalTimeSpentSeconds || 0)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </section>
-        </ParallaxReveal>
+          </div>
+        </section>
 
       </main>
 

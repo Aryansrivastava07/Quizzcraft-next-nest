@@ -19,6 +19,11 @@ import { ConfigService } from '@nestjs/config';
 import { generateToken } from '../common/utils/token.util';
 import { ServiceResponse } from '../common/interfaces/service-response.interface';
 
+type AdminQuizSummary = Pick<Quiz,
+  'quizId' | 'title' | 'ownerEmail' | 'status' | 'accessMode' |
+  'deploymentType' | 'orgId' | 'groupId' | 'isPractice'
+> & { createdAt?: Date; questionsCount: number };
+
 @Injectable()
 export class OrganizationService {
   constructor(
@@ -311,10 +316,10 @@ export class OrganizationService {
     };
   }
 
-  async getSuperAdminQuizzes(userPayload: any): Promise<ServiceResponse<any>> {
+  async getSuperAdminQuizzes(userPayload: { userId: string }): Promise<ServiceResponse<{ quizzes: (AdminQuizSummary & { attemptsCount: number })[] }>> {
     await this.verifySuperAdmin(userPayload);
 
-    const rows = await this.quizModel.aggregate([
+    const rows = await this.quizModel.aggregate<AdminQuizSummary>([
       { $sort: { createdAt: -1 } },
       { $limit: 100 },
       {

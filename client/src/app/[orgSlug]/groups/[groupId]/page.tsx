@@ -563,14 +563,6 @@ export default function GroupWorkspacePage() {
                   Your instructor hasn&apos;t posted any mission quizzes to this group. Check back soon or
                   start a conversation in the discussion room.
                 </p>
-                {isCreatorOrAdmin && (
-                  <button
-                    onClick={handleOpenAssignModal}
-                    className="mt-4 px-4 py-2 rounded-xl bg-primary-container text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Assign Quiz to Cohort
-                  </button>
-                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

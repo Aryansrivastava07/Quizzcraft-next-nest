@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import ArenaNavigation from "@/components/arena/ArenaNavigation";
 import Navbar from "@/components/layout/Navbar";
 import OrgWorkspaceGuard from "@/components/org/OrgWorkspaceGuard";
 import { orgService } from "@/lib/api/org-service";
@@ -14,8 +15,8 @@ export default function OrgSlugArenaPage() {
 
   return (
     <OrgWorkspaceGuard orgSlug={orgSlug}>
-      {({ organization }) => (
-        <OrgArenaContent organization={organization} orgSlug={orgSlug} />
+      {({ organization, isOrgAdmin, userRole }) => (
+        <OrgArenaContent organization={organization} orgSlug={orgSlug} canHost={isOrgAdmin || userRole === "ORG_PARTNER" || userRole === "SUPER_ADMIN"} />
       )}
     </OrgWorkspaceGuard>
   );
@@ -24,7 +25,9 @@ export default function OrgSlugArenaPage() {
 function OrgArenaContent({
   organization,
   orgSlug,
+  canHost,
 }: {
+  canHost: boolean;
   organization: Organization;
   orgSlug: string;
 }) {
@@ -62,6 +65,7 @@ function OrgArenaContent({
       <Navbar />
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-24 pb-16 flex flex-col items-center">
+        {canHost && <ArenaNavigation organizationSlug={orgSlug} />}
         {/* Header */}
         <div className="text-center max-w-xl mx-auto mb-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold uppercase tracking-wider mb-3">

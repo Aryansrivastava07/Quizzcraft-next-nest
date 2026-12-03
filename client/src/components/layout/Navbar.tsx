@@ -258,7 +258,7 @@ export default function Navbar({ activeChapter, prefetch }: NavbarProps) {
       href: "/join",
       label: "Live Arena",
       icon: "swords",
-      isActive: pathname === "/join",
+      isActive: pathname === "/join" || pathname === "/join/create",
     },
   ];
 

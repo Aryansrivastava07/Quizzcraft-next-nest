@@ -38,11 +38,39 @@ const uri = process.env.MONGO_TEST_URI;
           ownerId: owner,
           status: 'ANYTIME',
           isDeployed: true,
-          questions: [],
+          isPractice: true,
+          questions: [
+            {
+              questionId: 'sum',
+              question: 'What is one plus one?',
+              options: ['1', '2'],
+              answer: '2',
+            },
+          ],
         });
       }
-      await service.createAttempt({ quizId }, owner);
-      await service.createAttempt({ quizId }, owner);
+      const started = await service.createAttempt({ quizId }, owner);
+      const resumed = await service.createAttempt({ quizId }, owner);
+      expect(resumed.data.session.sessionId).toBe(
+        started.data.session.sessionId,
+      );
+      await service.submitResponse(
+        started.data.session.sessionId,
+        {
+          questionId: 'sum',
+          option: '2',
+        },
+        owner,
+      );
+      const review = await service.getQuizReview(quizId, owner);
+      expect(review.data.stats).toMatchObject({
+        totalAttempts: 1,
+        completedAttempts: 1,
+        activeAttempts: 0,
+      });
+      expect(review.data.leaderboard).toEqual([
+        expect.objectContaining({ userId: owner, score: 1 }),
+      ]);
       await service.createAttempt({ quizId }, player);
       const { data } = await service.getPublicQuizzes({});
       expect(
